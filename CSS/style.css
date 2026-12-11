@@ -371,3 +371,137 @@ body{
     color:#6b7280;
 
 }
+/* ===========================
+   RESPONSIVE DESIGN
+=========================== */
+
+/* Tablet Devices */
+
+@media (max-width:992px){
+
+    .navbar{
+
+        padding:20px;
+
+    }
+
+    .hero{
+
+        flex-direction:column;
+
+        text-align:center;
+
+    }
+
+    .hero-content h1{
+
+        font-size:3rem;
+
+    }
+
+    .hero-buttons{
+
+        justify-content:center;
+
+    }
+
+    .hero-card{
+
+        width:100%;
+
+        max-width:500px;
+
+    }
+
+}
+
+/* Mobile Devices */
+
+@media (max-width:768px){
+
+    .navbar{
+
+        flex-direction:column;
+
+        gap:20px;
+
+    }
+
+    .nav-links{
+
+        flex-wrap:wrap;
+
+        justify-content:center;
+
+        gap:18px;
+
+    }
+
+    .hero{
+
+        margin:50px auto;
+
+        padding:20px;
+
+    }
+
+    .hero-content h1{
+
+        font-size:2.4rem;
+
+    }
+
+    .hero-description{
+
+        font-size:1rem;
+
+    }
+
+    .hero-buttons{
+
+        flex-direction:column;
+
+        align-items:center;
+
+        width:100%;
+
+    }
+
+    .primary-btn,
+    .secondary-btn{
+
+        width:220px;
+
+    }
+
+}
+
+/* Small Phones */
+
+@media (max-width:480px){
+
+    .logo-text{
+
+        font-size:1.5rem;
+
+    }
+
+    .hero-content h1{
+
+        font-size:2rem;
+
+    }
+
+    .hero-tag{
+
+        font-size:.8rem;
+
+    }
+
+    .stat-card{
+
+        padding:20px;
+
+    }
+
+}
