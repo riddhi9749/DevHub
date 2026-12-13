@@ -23,23 +23,25 @@ themeToggle.addEventListener("click", () => {
     }
 });
 
-// Mobile menu
-function setMenu(open) {
-    navLinks.classList.toggle("open", open);
-    menuToggle.setAttribute("aria-expanded", String(open));
-}
-
-menuToggle.addEventListener("click", () => {
-    setMenu(!navLinks.classList.contains("open"));
-});
-
-navLinks.addEventListener("click", (event) => {
-    if (event.target.closest("a")) setMenu(false);
-});
-
-document.addEventListener("keydown", (event) => {
-    if (event.key === "Escape" && navLinks.classList.contains("open")) {
-        setMenu(false);
-        menuToggle.focus();
+// Mobile menu (not every page has one)
+if (menuToggle && navLinks) {
+    function setMenu(open) {
+        navLinks.classList.toggle("open", open);
+        menuToggle.setAttribute("aria-expanded", String(open));
     }
-});
+
+    menuToggle.addEventListener("click", () => {
+        setMenu(!navLinks.classList.contains("open"));
+    });
+
+    navLinks.addEventListener("click", (event) => {
+        if (event.target.closest("a")) setMenu(false);
+    });
+
+    document.addEventListener("keydown", (event) => {
+        if (event.key === "Escape" && navLinks.classList.contains("open")) {
+            setMenu(false);
+            menuToggle.focus();
+        }
+    });
+}

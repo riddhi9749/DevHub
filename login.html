@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#fbfcfe">
+    <title>Log in | DevHub</title>
+
+    <!-- Sets the theme before the page paints, so there is no light flash -->
+    <script>
+        (function () {
+            var root = document.documentElement, theme;
+            try { theme = localStorage.getItem("theme"); } catch (e) {}
+            if (!theme) theme = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+            root.dataset.theme = theme;
+            root.classList.add("js");
+        })();
+    </script>
+
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&display=swap">
+    <link rel="stylesheet" href="css/style.css">
+    <link rel="stylesheet" href="css/auth.css">
+</head>
+
+<body class="auth-page">
+
+    <a class="skip-link" href="#main">Skip to content</a>
+
+    <header class="auth-header">
+        <a href="index.html" class="logo">
+            <span class="logo-icon" aria-hidden="true">
+                <svg class="icon" viewBox="0 0 24 24"><path d="m8 7-5 5 5 5M16 7l5 5-5 5M14 4l-4 16"/></svg>
+            </span>
+            <span class="logo-text">DevHub</span>
+        </a>
+
+        <button type="button" class="icon-btn theme-toggle" id="theme-toggle" aria-label="Dark mode" aria-pressed="false">
+            <svg class="icon icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.500 4a8.500 8.500 0 1 0 10.500 10.500z"/></svg>
+            <svg class="icon icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.500 1.500M17.500 17.500 19 19M19 5l-1.500 1.500M6.500 17.500 5 19"/></svg>
+        </button>
+    </header>
+
+    <main class="auth-layout" id="main">
+        <section class="auth-panel" aria-labelledby="auth-title">
+            <h1 id="auth-title">Welcome back</h1>
+            <p class="auth-intro">Log in to manage your portfolio.</p>
+
+            <form class="auth-form" id="login-form" method="post" novalidate>
+                <div class="field">
+                    <label for="email">Email</label>
+                    <input id="email" name="email" type="email" autocomplete="email" aria-describedby="email-error" required>
+                    <p class="field-error" id="email-error"></p>
+                </div>
+                <div class="field">
+                    <label for="password">Password</label>
+                    <div class="password-field">
+                        <input id="password" name="password" type="password" autocomplete="current-password" aria-describedby="password-error" required>
+                        <button type="button" class="reveal" data-target="password" aria-pressed="false" aria-label="Show password">Show</button>
+                    </div>
+                    <p class="field-error" id="password-error"></p>
+                </div>
+
+                <button type="submit" class="primary-btn">Log in</button>
+                <p class="form-status" id="form-status" role="status"></p>
+            </form>
+
+            <p class="auth-switch">New to DevHub? <a href="signup.html">Create an account</a></p>
+        </section>
+
+        <aside class="showcase" aria-label="Example portfolio">
+            <p class="showcase-title">Your work, on one page.</p>
+            <div class="showcase-card">
+                <div class="showcase-profile">
+                    <span class="avatar" aria-hidden="true">AS</span>
+                    <p><strong>Asha Sen</strong><br>Example profile</p>
+                </div>
+                <div class="showcase-project">
+                    <strong>Campus Ride Share</strong>
+                    <p>Matches students travelling the same route.</p>
+                    <span>React</span> <span>Node.js</span>
+                </div>
+                <div class="showcase-project">
+                    <strong>Expense Splitter</strong>
+                    <p>Tracks shared bills and who owes whom.</p>
+                    <span>Express</span> <span>MongoDB</span>
+                </div>
+            </div>
+        </aside>
+    </main>
+
+    <script src="js/script.js"></script>
+    <script src="js/auth.js"></script>
+
+</body>
+
+</html>
