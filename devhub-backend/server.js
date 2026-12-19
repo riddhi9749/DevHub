@@ -1,8 +1,33 @@
+// Entry point: load settings, connect to MongoDB, then start listening.
 require("dotenv").config({ quiet: true });
 const app = require("./src/app");
+const { connectDB, disconnectDB } = require("./src/config/db");
 
 const PORT = process.env.PORT || 5000;
 
-app.listen(PORT, () => {
-    console.log(`DevHub API running at http://localhost:${PORT}/api`);
-});
+async function start() {
+    try {
+        await connectDB();
+    } catch (error) {
+        console.error(`Could not connect to MongoDB: ${error.message}`);
+        process.exit(1);
+    }
+
+    const server = app.listen(PORT, () => {
+        console.log(`DevHub API running at http://localhost:${PORT}/api`);
+    });
+
+    // Finish open requests and close the database cleanly on Ctrl+C or a restart
+    const shutdown = (signal) => {
+        console.log(`${signal} received. Shutting down...`);
+        server.close(async () => {
+            await disconnectDB();
+            process.exit(0);
+        });
+        setTimeout(() => process.exit(1), 10000).unref();
+    };
+    process.on("SIGINT", () => shutdown("SIGINT"));
+    process.on("SIGTERM", () => shutdown("SIGTERM"));
+}
+
+start();

@@ -1,0 +1,66 @@
+const mongoose = require("mongoose");
+const bcrypt = require("bcryptjs");
+const { urlField, uniqueList, jsonOptions } = require("../utils/schemaHelpers");
+
+const userSchema = new mongoose.Schema(
+    {
+        fullName: {
+            type: String,
+            required: [true, "Full name is required."],
+            trim: true,
+            minlength: [2, "Full name must be at least 2 characters."],
+            maxlength: [80, "Full name must be 80 characters or fewer."]
+        },
+        email: {
+            type: String,
+            required: [true, "Email is required."],
+            unique: true,
+            lowercase: true,
+            trim: true,
+            maxlength: [120, "Email must be 120 characters or fewer."],
+            match: [/^[^\s@]+@[^\s@]+\.[^\s@]+$/, "Enter a valid email address."]
+        },
+        password: {
+            type: String,
+            required: [true, "Password is required."],
+            minlength: [8, "Password must be at least 8 characters."],
+            maxlength: [72, "Password must be 72 characters or fewer."], // bcrypt ignores anything longer
+            select: false // never returned by queries unless asked for with .select("+password")
+        },
+        bio: {
+            type: String,
+            trim: true,
+            default: "",
+            maxlength: [300, "Bio must be 300 characters or fewer."]
+        },
+        skills: {
+            type: [{ type: String, trim: true, maxlength: [30, "Each skill must be 30 characters or fewer."] }],
+            default: [],
+            validate: {
+                validator: (skills) => skills.length <= 20,
+                message: "You can list up to 20 skills."
+            }
+        },
+        github: urlField("GitHub link"),
+        linkedin: urlField("LinkedIn link"),
+        profileImage: urlField("Profile image link")
+    },
+    { timestamps: true, toJSON: jsonOptions }
+);
+
+userSchema.pre("validate", function () {
+    this.skills = uniqueList(this.skills);
+});
+
+// Hash the password whenever it is new or changed (validation already checked the plain text)
+userSchema.pre("save", async function () {
+    if (!this.isModified("password")) return;
+    this.password = await bcrypt.hash(this.password, 12);
+});
+
+// For login (Day 9): load the user with .select("+password"), then call user.comparePassword(input)
+userSchema.methods.comparePassword = function (plainPassword) {
+    return bcrypt.compare(plainPassword, this.password);
+};
+
+module.exports = mongoose.model("User", userSchema);

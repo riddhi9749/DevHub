@@ -2,19 +2,22 @@
  * DevHub API client. The ONLY file that talks to the server.
  * dashboard.js calls window.DevHub.api and never touches fetch or localStorage.
  *
- * Backend contract (what Day 8 must provide). JSON everywhere, "Authorization: Bearer <token>" if a token is stored.
+ * Backend contract (MongoDB + Express). JSON everywhere, "Authorization: Bearer <token>" if a token is stored.
  *
- *   GET    /projects        -> 200  [project] or { data: [project] }
- *   GET    /users/1         -> 200  user or { data: user }   { name, username, bio, skills: [string], followers, following }
- *   POST   /projects        -> 201  project  or { data: project }
- *                              body: { title, description, tech: [string], difficulty, github, demo }
- *   POST   /projects/:id/like   -> 200 { likes, likedByMe }   (like)
- *   DELETE /projects/:id/like   -> 200 { likes, likedByMe }   (unlike)
+ *   GET    /users/me            -> 200  { data: user }      user = { fullName, bio, skills: [string], github, linkedin, profileImage, ... }
+ *   GET    /projects            -> 200  { data: [project], meta }
+ *   POST   /projects            -> 201  { data: project }
+ *                                  body: { title, description, technologies: [string], difficulty, githubUrl, liveDemo }
+ *   POST   /projects/:id/like   -> 200  { likes, likedByMe }   (like)
+ *   DELETE /projects/:id/like   -> 200  { likes, likedByMe }   (unlike)
  *
- *   project = { id | _id, title, description, tech: [string], difficulty: "Beginner" | "Intermediate" | "Advanced",
- *               likes | likesCount, likedByMe, createdAt | date (ISO string), github, demo }
+ *   project = { id | _id, title, description, technologies: [string], difficulty: "Beginner" | "Intermediate" | "Advanced",
+ *               likes (count), likedByMe, createdAt (ISO string), githubUrl, liveDemo }
  *
  *   Errors: any non-2xx status with { message } and, for validation (422), { errors: { fieldName: "message" } }
+ *
+ * The form uses the names tech / github / demo; the server uses technologies / githubUrl / liveDemo.
+ * This file translates in both directions so the rest of the UI never has to care.
  */
 (function () {
     const config = window.DEVHUB_CONFIG;
@@ -51,15 +54,16 @@
             likes: Number(raw.likes ?? raw.likesCount) || 0,
             likedByMe: Boolean(raw.likedByMe),
             date: String(raw.createdAt ?? raw.date ?? ""),
-            github: safeLink(raw.github),   // never trust links from storage or a server
-            demo: safeLink(raw.demo)
+            github: safeLink(raw.githubUrl ?? raw.github),   // never trust links from storage or a server
+            demo: safeLink(raw.liveDemo ?? raw.demo)
         };
     }
 
     function normalizeProfile(raw) {
-        if (!raw || typeof raw !== "object" || typeof raw.name !== "string") return null;
+        const name = raw?.fullName ?? raw?.name;
+        if (!raw || typeof raw !== "object" || typeof name !== "string") return null;
         return {
-            name: raw.name,
+            name,
             username: String(raw.username ?? ""),
             bio: String(raw.bio ?? ""),
             skills: Array.isArray(raw.skills) ? raw.skills.filter((s) => typeof s === "string") : [],
@@ -69,6 +73,12 @@
     }
 
     const unwrap = (body) => (body && typeof body === "object" && !Array.isArray(body) && "data" in body ? body.data : body);
+
+    // Server field names -> the form's field names, for validation errors
+    const FORM_FIELDS = { technologies: "tech", githubUrl: "github", liveDemo: "demo" };
+    const toFormFields = (errors) => (errors
+        ? Object.fromEntries(Object.entries(errors).map(([name, message]) => [FORM_FIELDS[name] ?? name, message]))
+        : null);
 
     // ===== Real backend (used when USE_MOCK_API is false) =====
     function createHttpApi() {
@@ -95,7 +105,7 @@
             const data = response.status === 204 ? null : await response.json().catch(() => null);
             if (!response.ok) {
                 throw new ApiError(data?.message || `Something went wrong (error ${response.status}).`,
-                    { status: response.status, fields: data?.errors || null });
+                    { status: response.status, fields: toFormFields(data?.errors) });
             }
             return data;
         }
@@ -106,10 +116,18 @@
                 return Array.isArray(data) ? data : data?.projects ?? [];
             },
             async getProfile() {
-                return unwrap(await request("/users/1")); // becomes "the logged-in user" once login exists
+                return unwrap(await request("/users/me")); // the logged-in user once login exists (Day 9)
             },
             async createProject(input) {
-                const data = unwrap(await request("/projects", { method: "POST", body: input }));
+                const body = {
+                    title: input.title,
+                    description: input.description,
+                    technologies: input.tech,
+                    difficulty: input.difficulty,
+                    githubUrl: input.github,
+                    liveDemo: input.demo
+                };
+                const data = unwrap(await request("/projects", { method: "POST", body }));
                 return data?.project ?? data;
             },
             async setLike(id, liked) {
