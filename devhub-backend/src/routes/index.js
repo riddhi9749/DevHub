@@ -1,0 +1,8 @@
+// One place that lists every part of the API.
+const router = require("express").Router();
+
+router.use("/health", require("./health.routes"));
+router.use("/projects", require("./projects.routes"));
+router.use("/users", require("./users.routes"));
+
+module.exports = router;
