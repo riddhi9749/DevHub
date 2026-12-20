@@ -1,0 +1,149 @@
+/* Signup page, left panel. Loaded after auth.css. Only the signup page uses these classes. */
+
+.su-showcase {
+    max-width: 470px;
+}
+
+/* Small label above the headline */
+.su-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 22px;
+    padding: 6px 14px;
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.08);
+    font-size: 0.8rem;
+    font-weight: 500;
+    animation: rise 0.6s ease backwards;
+}
+
+.su-pill::before {
+    content: "";
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #6ee7a8;
+    box-shadow: 0 0 0 4px rgba(110, 231, 168, 0.22);
+}
+
+.su-title {
+    margin-bottom: 40px;
+    font-size: clamp(2rem, 3.6vw, 3rem);
+    font-weight: 600;
+    line-height: 1.15;
+    letter-spacing: -0.035em;
+    animation: rise 0.6s 0.06s ease backwards;
+}
+
+/* The highlighted part of the headline */
+.su-accent {
+    background: linear-gradient(90deg, #7aa7ff, #c4d6ff);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+}
+
+/* ===== Benefits as a vertical timeline ===== */
+.su-benefits {
+    list-style: none;
+}
+
+.su-benefits li {
+    position: relative;
+    display: flex;
+    align-items: flex-start;
+    gap: 18px;
+    padding-bottom: 30px;
+    animation: rise 0.6s ease backwards;
+}
+
+.su-benefits li:nth-child(1) { animation-delay: 0.14s; }
+.su-benefits li:nth-child(2) { animation-delay: 0.22s; }
+.su-benefits li:nth-child(3) { animation-delay: 0.30s; padding-bottom: 0; }
+
+/* The line that joins the icons */
+.su-benefits li:not(:last-child)::before {
+    content: "";
+    position: absolute;
+    top: 52px;
+    bottom: 6px;
+    left: 23px;
+    width: 1px;
+    background: linear-gradient(rgba(147, 180, 255, 0.55), rgba(147, 180, 255, 0.08));
+}
+
+.su-icon {
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+    width: 46px;
+    height: 46px;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-radius: 14px;
+    background: rgba(147, 180, 255, 0.16);
+    color: #c4d6ff;
+    transition: transform var(--ease), background-color var(--ease);
+}
+
+.su-icon .icon {
+    width: 22px;
+    height: 22px;
+}
+
+.su-benefits li:hover .su-icon {
+    background: rgba(147, 180, 255, 0.28);
+    transform: translateY(-2px);
+}
+
+.su-benefits strong {
+    display: block;
+    margin-top: 2px;
+    font-size: 1.02rem;
+    font-weight: 600;
+}
+
+.su-benefits p {
+    margin-top: 2px;
+    color: #c5d3f7;
+    font-size: 0.88rem;
+    line-height: 1.55;
+}
+
+/* ===== Avatars and a closing line ===== */
+.su-people {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    margin-top: 40px;
+    padding-top: 26px;
+    border-top: 1px solid rgba(255, 255, 255, 0.14);
+    animation: rise 0.6s 0.38s ease backwards;
+}
+
+.su-avatars {
+    display: flex;
+}
+
+.su-avatars span {
+    display: grid;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    margin-left: -10px;
+    border: 2px solid #12265c;
+    border-radius: 50%;
+    background: linear-gradient(135deg, #3b82f6, #1e3a8a);
+    font-size: 0.72rem;
+    font-weight: 600;
+}
+
+.su-avatars span:first-child { margin-left: 0; }
+.su-avatars span:nth-child(2) { background: linear-gradient(135deg, #8b5cf6, #4c1d95); }
+.su-avatars span:nth-child(3) { background: linear-gradient(135deg, #14b8a6, #115e59); }
+
+.su-people p {
+    color: #c5d3f7;
+    font-size: 0.88rem;
+}

@@ -4,7 +4,10 @@
  *
  * Backend contract (MongoDB + Express). JSON everywhere, "Authorization: Bearer <token>" if a token is stored.
  *
- *   GET    /users/me            -> 200  { data: user }      user = { fullName, bio, skills: [string], github, linkedin, profileImage, ... }
+ *   POST   /auth/register       -> 201  { message, data: user }   body: { fullName, email, password, confirmPassword }
+ *   POST   /auth/login          -> 200  { message, token, data: user }   body: { email, password, remember }
+ *   POST   /auth/logout         -> 200  { message }
+ *   GET    /users/me            -> 200  { data: user }      (needs login)      user = { fullName, bio, skills: [string], github, linkedin, profileImage, ... }
  *   GET    /projects            -> 200  { data: [project], meta }
  *   POST   /projects            -> 201  { data: project }
  *                                  body: { title, description, technologies: [string], difficulty, githubUrl, liveDemo }
@@ -14,7 +17,9 @@
  *   project = { id | _id, title, description, technologies: [string], difficulty: "Beginner" | "Intermediate" | "Advanced",
  *               likes (count), likedByMe, createdAt (ISO string), githubUrl, liveDemo }
  *
- *   Errors: any non-2xx status with { message } and, for validation (422), { errors: { fieldName: "message" } }
+ *   Errors: any non-2xx status with { message, code } and, for validation (422), { errors: { fieldName: "message" } }
+ *   Login errors the UI reacts to: INVALID_CREDENTIALS, TOKEN_MISSING, TOKEN_EXPIRED, TOKEN_INVALID, USER_NOT_FOUND,
+ *   EMAIL_TAKEN, RATE_LIMITED, FORBIDDEN
  *
  * The form uses the names tech / github / demo; the server uses technologies / githubUrl / liveDemo.
  * This file translates in both directions so the rest of the UI never has to care.
@@ -24,13 +29,82 @@
     const DIFFICULTIES = ["Beginner", "Intermediate", "Advanced"];
 
     class ApiError extends Error {
-        constructor(message, { status = 0, fields = null } = {}) {
+        constructor(message, { status = 0, fields = null, code = null } = {}) {
             super(message);
             this.name = "ApiError";
             this.status = status;
             this.fields = fields; // { fieldName: message } for validation errors
+            this.code = code;     // short reason from the server, for example TOKEN_EXPIRED
         }
     }
+
+    // ===== Login session =====
+    // "Remember me" keeps the token in localStorage; otherwise it lives in sessionStorage and
+    // disappears when the tab closes. The server also sets an httpOnly cookie for same-site deployments.
+    const TOKEN_KEY = "devhub_token";
+    const USER_KEY = "devhub_user";
+
+    const stores = () => {
+        const list = [];
+        for (const name of ["sessionStorage", "localStorage"]) {
+            try { list.push(window[name]); } catch (e) { /* storage blocked */ }
+        }
+        return list;
+    };
+
+    function readStored(key) {
+        for (const store of stores()) {
+            try {
+                const value = store.getItem(key);
+                if (value) return value;
+            } catch (e) { /* ignore */ }
+        }
+        return null;
+    }
+
+    // When the token stops working, according to the token itself (0 if it cannot be read)
+    function tokenExpiry(token) {
+        try {
+            const part = token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+            const payload = JSON.parse(atob(part.padEnd(Math.ceil(part.length / 4) * 4, "=")));
+            return typeof payload.exp === "number" ? payload.exp * 1000 : 0;
+        } catch (e) {
+            return 0;
+        }
+    }
+
+    const session = {
+        getToken: () => readStored(TOKEN_KEY),
+        getUser() {
+            try { return JSON.parse(readStored(USER_KEY)); } catch (e) { return null; }
+        },
+        isLoggedIn() {
+            const token = readStored(TOKEN_KEY);
+            return Boolean(token) && tokenExpiry(token) > Date.now();
+        },
+        save(token, user, remember = false) {
+            session.clear();
+            try {
+                const target = remember ? window.localStorage : window.sessionStorage;
+                target.setItem(TOKEN_KEY, token);
+                target.setItem(USER_KEY, JSON.stringify({ id: user?.id, fullName: user?.fullName }));
+            } catch (e) {
+                throw new ApiError("Your browser is blocking storage, so the login cannot be kept. Allow site data and try again.");
+            }
+        },
+        clear() {
+            for (const store of stores()) {
+                try { store.removeItem(TOKEN_KEY); store.removeItem(USER_KEY); } catch (e) { /* ignore */ }
+            }
+        },
+        // The login is no longer valid: forget it and go to the login page (unless already there)
+        expire(reason = "login") {
+            session.clear();
+            const page = window.location.pathname.split("/").pop() || "";
+            if (/^(login|signup)\.html$/.test(page)) return;
+            window.location.replace(`login.html?reason=${reason}&next=${encodeURIComponent(page)}`);
+        }
+    };
 
     // ===== Turn whatever the server sends into the one shape the UI uses =====
     function safeLink(value) {
@@ -82,11 +156,10 @@
 
     // ===== Real backend (used when USE_MOCK_API is false) =====
     function createHttpApi() {
-        async function request(path, { method = "GET", body } = {}) {
+        async function request(path, { method = "GET", body, auth = true } = {}) {
             const headers = { Accept: "application/json" };
             if (body) headers["Content-Type"] = "application/json";
-            let token = null;
-            try { token = localStorage.getItem("token"); } catch (e) { /* storage blocked */ }
+            const token = auth ? session.getToken() : null;
             if (token) headers.Authorization = `Bearer ${token}`;
 
             const controller = new AbortController();
@@ -104,13 +177,29 @@
 
             const data = response.status === 204 ? null : await response.json().catch(() => null);
             if (!response.ok) {
+                // A rejected login token (missing, expired, invalid) sends the user back to the login page
+                if (response.status === 401 && auth && data?.code !== "INVALID_CREDENTIALS") {
+                    session.expire(data?.code === "TOKEN_EXPIRED" ? "expired" : "login");
+                }
                 throw new ApiError(data?.message || `Something went wrong (error ${response.status}).`,
-                    { status: response.status, fields: toFormFields(data?.errors) });
+                    { status: response.status, fields: toFormFields(data?.errors), code: data?.code || null });
             }
             return data;
         }
 
         return {
+            async register(input) {
+                const body = { fullName: input.fullName, email: input.email, password: input.password, confirmPassword: input.confirmPassword };
+                return unwrap(await request("/auth/register", { method: "POST", body, auth: false }));
+            },
+            async login({ email, password, remember }) {
+                const result = await request("/auth/login", { method: "POST", body: { email, password, remember }, auth: false });
+                if (typeof result?.token !== "string") throw new ApiError("The server sent an unexpected response.");
+                return { token: result.token, user: result.data };
+            },
+            async logout() {
+                await request("/auth/logout", { method: "POST", auth: false }).catch(() => {});
+            },
             async getProjects() {
                 const data = unwrap(await request("/projects"));
                 return Array.isArray(data) ? data : data?.projects ?? [];
@@ -140,6 +229,23 @@
 
     // ===== Public API used by the UI =====
     const api = {
+        async register(input) {
+            if (!impl.register) throw new ApiError("Signing up needs the real server. Set USE_MOCK_API to false in js/config.js.");
+            return impl.register(input);
+        },
+        async login({ email, password, remember = false }) {
+            if (!impl.login) throw new ApiError("Logging in needs the real server. Set USE_MOCK_API to false in js/config.js.");
+            const { token, user } = await impl.login({ email, password, remember });
+            session.save(token, user, remember);
+            return user;
+        },
+        async logout() {
+            try {
+                if (impl.logout) await impl.logout();
+            } finally {
+                session.clear();
+            }
+        },
         async getProjects() {
             const list = await impl.getProjects();
             return (Array.isArray(list) ? list : []).map(normalizeProject).filter(Boolean);
@@ -158,5 +264,5 @@
         }
     };
 
-    window.DevHub = Object.freeze({ api, ApiError, config });
+    window.DevHub = Object.freeze({ api, ApiError, config, session });
 })();

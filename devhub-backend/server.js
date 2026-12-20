@@ -1,11 +1,19 @@
-// Entry point: load settings, connect to MongoDB, then start listening.
+// Entry point: load settings, check them, connect to MongoDB, then start listening.
 require("dotenv").config({ quiet: true });
 const app = require("./src/app");
+const { validateEnv } = require("./src/config/env");
 const { connectDB, disconnectDB } = require("./src/config/db");
 
 const PORT = process.env.PORT || 5000;
 
 async function start() {
+    try {
+        validateEnv();
+    } catch (error) {
+        console.error(`Configuration problem:\n${error.message}`);
+        process.exit(1);
+    }
+
     try {
         await connectDB();
     } catch (error) {

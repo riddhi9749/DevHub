@@ -1,94 +1,152 @@
-const form = document.querySelector(".auth-form");
-const statusMessage = document.getElementById("form-status");
-const isSignup = form.id === "signup-form";
+// Login and signup pages. All server calls go through js/api.js.
+(function () {
+    const { api, session } = window.DevHub;
 
-const validators = {
-    name: (value) => value.trim().length >= 2 ? "" : "Enter your full name.",
-    email: (value) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim()) ? "" : "Invalid email.",
-    password: (value) => {
-        if (value.length < 8) return "Password too short. Use at least 8 characters.";
-        if (isSignup && !/^(?=.*[A-Za-z])(?=.*\d)/.test(value)) return "Add at least one letter and one number.";
-        return "";
-    },
-    confirm: (value) => value && value === form.elements.password.value ? "" : "Passwords do not match."
-};
+    const form = document.querySelector(".auth-form");
+    if (!form) return;
 
-function validate(input) {
-    const message = validators[input.name](input.value);
-    input.setAttribute("aria-invalid", String(Boolean(message)));
-    document.getElementById(`${input.id}-error`).textContent = message;
-    return !message;
-}
+    const statusMessage = document.getElementById("form-status");
+    const submitButton = form.querySelector('button[type="submit"]');
+    const submitLabel = submitButton.textContent;
+    const isSignup = form.id === "signup-form";
+    const params = new URLSearchParams(window.location.search);
 
-// Check a field when the user leaves it, if they typed something
-form.addEventListener("focusout", (event) => {
-    if (event.target.matches("input") && event.target.value) validate(event.target);
-});
+    // Where to go after logging in. Only plain page names are allowed (no open redirects).
+    const next = params.get("next") || "";
+    const nextPage = /^[\w-]+\.html$/.test(next) && !/^(login|signup)\.html$/.test(next) ? next : "dashboard.html";
 
-// Clear errors as soon as they are fixed
-form.addEventListener("input", (event) => {
-    statusMessage.textContent = "";
-    if (event.target.getAttribute("aria-invalid") === "true") validate(event.target);
+    // Already logged in: nothing to do here
+    if (session.isLoggedIn()) {
+        window.location.replace(nextPage);
+        return;
+    }
 
-    const { confirm } = form.elements;
-    if (event.target.name === "password" && confirm && confirm.value) validate(confirm);
-});
+    // ===== Notices from other pages =====
+    const NOTICES = {
+        expired: "Your session has expired. Please log in again.",
+        login: "Please log in to continue."
+    };
+    if (params.get("registered")) statusMessage.textContent = "Account created. Log in to continue.";
+    else if (params.get("loggedout")) statusMessage.textContent = "You have been logged out.";
+    else if (NOTICES[params.get("reason")]) statusMessage.textContent = NOTICES[params.get("reason")];
 
-form.addEventListener("submit", (event) => {
-    event.preventDefault();
-    const inputs = [...form.querySelectorAll("input")];
-    const invalid = inputs.filter((input) => !validate(input));
+    // ===== Validation =====
+    const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-    if (invalid.length) {
+    const validators = {
+        name: (value) => (value.trim().length >= 2 ? "" : "Enter your full name."),
+        email: (value) => (EMAIL.test(value.trim()) ? "" : "Enter a valid email address."),
+        password: (value) => {
+            if (!isSignup) return value ? "" : "Enter your password.";
+            if (value.length < 8) return "Use at least 8 characters.";
+            if (!/^(?=.*[A-Za-z])(?=.*\d)/.test(value)) return "Add at least one letter and one number.";
+            return "";
+        },
+        confirm: (value) => (value && value === form.elements.password.value ? "" : "Passwords do not match.")
+    };
+
+    // Server field names -> form field names
+    const ALIASES = { fullName: "name", confirmPassword: "confirm" };
+
+    function showFieldError(input, message) {
+        input.setAttribute("aria-invalid", String(Boolean(message)));
+        document.getElementById(`${input.id}-error`).textContent = message;
+    }
+
+    function validate(input) {
+        const message = validators[input.name](input.value);
+        showFieldError(input, message);
+        return !message;
+    }
+
+    const checkedInputs = () => [...form.querySelectorAll("input")].filter((input) => validators[input.name]);
+
+    // Check a field when the user leaves it, if they typed something
+    form.addEventListener("focusout", (event) => {
+        if (validators[event.target.name] && event.target.value) validate(event.target);
+    });
+
+    // Clear errors as soon as they are fixed
+    form.addEventListener("input", (event) => {
         statusMessage.textContent = "";
-        invalid[0].focus();
-        return;
+        if (event.target.getAttribute("aria-invalid") === "true") validate(event.target);
+
+        const { confirm } = form.elements;
+        if (event.target.name === "password" && confirm && confirm.value) validate(confirm);
+    });
+
+    // Show / hide password buttons
+    form.addEventListener("click", (event) => {
+        const button = event.target.closest(".reveal");
+        if (!button) return;
+
+        const input = document.getElementById(button.dataset.target);
+        const show = input.type === "password";
+        input.type = show ? "text" : "password";
+        button.textContent = show ? "Hide" : "Show";
+        button.setAttribute("aria-pressed", String(show));
+    });
+
+    // ===== Submit =====
+    function setBusy(busy) {
+        submitButton.disabled = busy;
+        submitButton.textContent = busy ? (isSignup ? "Creating account…" : "Logging in…") : submitLabel;
     }
 
-    // Replaced by the API request once the backend exists
-    statusMessage.textContent = isSignup
-        ? "Your details are valid. No account was created because the server is not connected yet."
-        : "Your details are valid. Login will work once the server is connected.";
-});
+    function showServerError(error) {
+        const fieldErrors = Object.entries(error.fields || {})
+            .map(([name, message]) => [form.elements[ALIASES[name] || name], String(message)])
+            .filter(([input]) => input);
 
-form.addEventListener("click", (event) => {
-    const button = event.target.closest(".reveal");
-    if (!button) return;
+        if (fieldErrors.length) {
+            fieldErrors.forEach(([input, message]) => showFieldError(input, message));
+            fieldErrors[0][0].focus();
+            statusMessage.textContent = "";
+            return;
+        }
 
-    const input = document.getElementById(button.dataset.target);
-    const show = input.type === "password";
-    input.type = show ? "text" : "password";
-    button.textContent = show ? "Hide" : "Show";
-    button.setAttribute("aria-pressed", String(show));
-});
+        if (error.code === "INVALID_CREDENTIALS") {
+            statusMessage.textContent = "Incorrect email or password. Please try again.";
+            form.elements.password.focus();
+            form.elements.password.select();
+            return;
+        }
 
-// ===============================
-// PASSWORD VISIBILITY TOGGLE
-// ===============================
-
-function setupPasswordToggle(buttonId, inputId) {
-    const toggleButton = document.getElementById(buttonId);
-    const passwordInput = document.getElementById(inputId);
-
-    // Only run if both elements exist on the current page
-    if (!toggleButton || !passwordInput) {
-        return;
+        // Rate limit, network problems, server errors and anything else: the server's own message
+        statusMessage.textContent = error.message || "Something went wrong. Please try again.";
     }
 
-    toggleButton.addEventListener("click", function () {
-        if (passwordInput.type === "password") {
-            passwordInput.type = "text";
-            toggleButton.textContent = "🙈";
-        } else {
-            passwordInput.type = "password";
-            toggleButton.textContent = "👁";
+    form.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        statusMessage.textContent = "";
+
+        const invalid = checkedInputs().filter((input) => !validate(input));
+        if (invalid.length) {
+            invalid[0].focus();
+            return;
+        }
+
+        setBusy(true);
+        try {
+            if (isSignup) {
+                await api.register({
+                    fullName: form.elements.name.value.trim(),
+                    email: form.elements.email.value.trim(),
+                    password: form.elements.password.value,
+                    confirmPassword: form.elements.confirm.value
+                });
+                window.location.href = "login.html?registered=1";
+            } else {
+                await api.login({
+                    email: form.elements.email.value.trim(),
+                    password: form.elements.password.value,
+                    remember: Boolean(form.elements.remember && form.elements.remember.checked)
+                });
+                window.location.replace(nextPage);
+            }
+        } catch (error) {
+            setBusy(false);
+            showServerError(error);
         }
     });
-}
-
-// Login Page
-setupPasswordToggle("togglePassword", "password");
-
-// Signup Page
-setupPasswordToggle("togglePassword", "password");
-setupPasswordToggle("toggleConfirmPassword", "confirmPassword");
+})();

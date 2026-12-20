@@ -63,6 +63,11 @@
                     <p class="field-error" id="password-error"></p>
                 </div>
 
+                <label class="remember" style="display:flex;align-items:center;gap:8px;margin:4px 0 14px;font-size:0.85rem;cursor:pointer">
+                    <input type="checkbox" id="remember" name="remember" style="width:16px;height:16px;accent-color:var(--primary)">
+                    Keep me logged in on this device
+                </label>
+
                 <button type="submit" class="primary-btn">Log in</button>
                 <p class="form-status" id="form-status" role="status"></p>
             </form>
@@ -92,6 +97,8 @@
     </main>
 
     <script src="js/script.js"></script>
+    <script src="js/config.js"></script>
+    <script src="js/api.js"></script>
     <script src="js/auth.js"></script>
 
 </body>

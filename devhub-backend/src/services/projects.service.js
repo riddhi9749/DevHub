@@ -1,5 +1,4 @@
 // Database logic for projects. Controllers call these functions; nothing here touches req or res.
-const mongoose = require("mongoose");
 const Project = require("../models/Project");
 const HttpError = require("../utils/HttpError");
 
@@ -17,13 +16,20 @@ const isText = (value) => typeof value === "string";
 const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const toPositiveInt = (value, fallback, max) => Math.min(Math.max(parseInt(value, 10) || fallback, 1), max);
 
-// What the client receives: likes as a count, plus whether the viewer liked it
+// What the client receives: likes as a count, plus whether the viewer (if logged in) liked it
 function present(project, viewer) {
     return {
         ...project.toJSON(),
         likes: project.likes.length,
-        likedByMe: project.likes.some((userId) => userId.equals(viewer._id))
+        likedByMe: viewer ? project.likes.some((userId) => userId.equals(viewer._id)) : false
     };
+}
+
+// Only the author may change or delete a project
+function assertOwner(project, user) {
+    if (!project.author.equals(user._id)) {
+        throw new HttpError(403, "You can only edit or delete your own projects.", null, "FORBIDDEN");
+    }
 }
 
 async function listProjects(query, viewer) {
@@ -66,33 +72,36 @@ async function getProject(id, viewer) {
     return present(project, viewer);
 }
 
-async function createProject(body, viewer) {
-    const project = await Project.create({ ...pick(body, EDITABLE), author: viewer._id });
+async function createProject(body, user) {
+    const project = await Project.create({ ...pick(body, EDITABLE), author: user._id });
     await project.populate("author", AUTHOR_FIELDS);
-    return present(project, viewer);
+    return present(project, user);
 }
 
-async function updateProject(id, body, viewer) {
+async function updateProject(id, body, user) {
     const changes = pick(body, EDITABLE);
     if (!Object.keys(changes).length) throw new HttpError(400, "Send at least one field to update.");
 
     const project = await Project.findById(id);
     if (!project) throw new HttpError(404, "Project not found.");
+    assertOwner(project, user);
 
     project.set(changes);
     await project.save(); // runs validation
     await project.populate("author", AUTHOR_FIELDS);
-    return present(project, viewer);
+    return present(project, user);
 }
 
-async function deleteProject(id) {
-    const project = await Project.findByIdAndDelete(id);
+async function deleteProject(id, user) {
+    const project = await Project.findById(id);
     if (!project) throw new HttpError(404, "Project not found.");
+    assertOwner(project, user);
+    await project.deleteOne();
 }
 
 // $addToSet / $pull are atomic and make liking twice harmless
-async function setLike(id, liked, viewer) {
-    const update = liked ? { $addToSet: { likes: viewer._id } } : { $pull: { likes: viewer._id } };
+async function setLike(id, liked, user) {
+    const update = liked ? { $addToSet: { likes: user._id } } : { $pull: { likes: user._id } };
     const project = await Project.findByIdAndUpdate(id, update, { returnDocument: "after" });
     if (!project) throw new HttpError(404, "Project not found.");
     return { likes: project.likes.length, likedByMe: liked };

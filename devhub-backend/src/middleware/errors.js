@@ -1,9 +1,24 @@
-// Every error leaves the API as JSON shaped { message, errors? }, which is what the frontend expects.
+// Every error leaves the API as JSON shaped { message, errors?, code }, which is what the frontend expects.
 const mongoose = require("mongoose");
 const HttpError = require("../utils/HttpError");
 
+const DEFAULT_CODES = {
+    400: "BAD_REQUEST",
+    401: "UNAUTHORIZED",
+    403: "FORBIDDEN",
+    404: "NOT_FOUND",
+    409: "CONFLICT",
+    413: "PAYLOAD_TOO_LARGE",
+    422: "VALIDATION_ERROR",
+    429: "RATE_LIMITED",
+    503: "SERVICE_UNAVAILABLE"
+};
+
+const send = (res, status, { message, errors, code }) =>
+    res.status(status).json({ message, ...(errors && { errors }), code: code || DEFAULT_CODES[status] || "ERROR" });
+
 function notFound(req, res) {
-    res.status(404).json({ message: `Route not found: ${req.method} ${req.originalUrl}` });
+    send(res, 404, { message: `Route not found: ${req.method} ${req.originalUrl}`, code: "ROUTE_NOT_FOUND" });
 }
 
 const isDatabaseDown = (err) =>
@@ -16,15 +31,23 @@ function errorHandler(err, req, res, next) {
 
     // Malformed or oversized request body
     if (err.type === "entity.parse.failed") {
-        return res.status(400).json({ message: "The request body is not valid JSON." });
+        return send(res, 400, { message: "The request body is not valid JSON." });
     }
     if (err.type === "entity.too.large") {
-        return res.status(413).json({ message: "The request body is too large." });
+        return send(res, 413, { message: "The request body is too large." });
     }
 
-    // Errors thrown on purpose with new HttpError(status, message)
+    // Errors thrown on purpose with new HttpError(status, message, errors, code)
     if (err instanceof HttpError) {
-        return res.status(err.status).json({ message: err.message, ...(err.errors && { errors: err.errors }) });
+        return send(res, err.status, { message: err.message, errors: err.errors, code: err.code });
+    }
+
+    // Safety net for token errors that were not turned into HttpError
+    if (err.name === "TokenExpiredError") {
+        return send(res, 401, { message: "Your session has expired. Please log in again.", code: "TOKEN_EXPIRED" });
+    }
+    if (err.name === "JsonWebTokenError" || err.name === "NotBeforeError") {
+        return send(res, 401, { message: "Invalid login token. Please log in again.", code: "TOKEN_INVALID" });
     }
 
     // Mongoose validation: one message per field
@@ -34,30 +57,30 @@ function errorHandler(err, req, res, next) {
             const field = path.split(".")[0];
             errors[field] = problem.name === "CastError" ? `Invalid value for ${field}.` : problem.message;
         }
-        return res.status(422).json({ message: "Please fix the highlighted fields.", errors });
+        return send(res, 422, { message: "Please fix the highlighted fields.", errors });
     }
 
     // Invalid ObjectId or wrong data type
     if (err instanceof mongoose.Error.CastError) {
-        const message = err.path === "_id" ? "Invalid id." : `Invalid value for "${err.path}".`;
-        return res.status(400).json({ message });
+        return send(res, 400, { message: err.path === "_id" ? "Invalid id." : `Invalid value for "${err.path}".` });
     }
 
     // Duplicate value in a unique field (for example an email that already exists)
     if (err.code === 11000) {
         const field = Object.keys(err.keyPattern || err.keyValue || {})[0] || "value";
-        return res.status(409).json({ message: `That ${field} is already in use.`, errors: { [field]: `That ${field} is already in use.` } });
+        const message = field === "email" ? "An account with this email already exists." : `That ${field} is already in use.`;
+        return send(res, 409, { message, errors: { [field]: message }, code: field === "email" ? "EMAIL_TAKEN" : "DUPLICATE_VALUE" });
     }
 
     // MongoDB cannot be reached
     if (isDatabaseDown(err)) {
         console.error("Database unavailable:", err.message);
-        return res.status(503).json({ message: "The database is unavailable. Please try again shortly." });
+        return send(res, 503, { message: "The database is unavailable. Please try again shortly." });
     }
 
     // Anything else is a bug on our side: log the details, hide them from the client
     console.error(err);
-    res.status(500).json({ message: "Something went wrong on the server." });
+    send(res, 500, { message: "Something went wrong on the server.", code: "SERVER_ERROR" });
 }
 
 module.exports = { notFound, errorHandler };

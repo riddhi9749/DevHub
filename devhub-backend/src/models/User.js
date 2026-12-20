@@ -25,6 +25,10 @@ const userSchema = new mongoose.Schema(
             required: [true, "Password is required."],
             minlength: [8, "Password must be at least 8 characters."],
             maxlength: [72, "Password must be 72 characters or fewer."], // bcrypt ignores anything longer
+            validate: {
+                validator: (value) => /[A-Za-z]/.test(value) && /\d/.test(value),
+                message: "Password must contain at least one letter and one number."
+            },
             select: false // never returned by queries unless asked for with .select("+password")
         },
         bio: {
@@ -52,13 +56,14 @@ userSchema.pre("validate", function () {
     this.skills = uniqueList(this.skills);
 });
 
-// Hash the password whenever it is new or changed (validation already checked the plain text)
+// Hash the password whenever it is new or changed (validation already checked the plain text).
+// 12 rounds is a strong, current default; the plain text is never stored.
 userSchema.pre("save", async function () {
     if (!this.isModified("password")) return;
     this.password = await bcrypt.hash(this.password, 12);
 });
 
-// For login (Day 9): load the user with .select("+password"), then call user.comparePassword(input)
+// Load the user with .select("+password"), then call user.comparePassword(input)
 userSchema.methods.comparePassword = function (plainPassword) {
     return bcrypt.compare(plainPassword, this.password);
 };
