@@ -1,0 +1,45 @@
+// Saving and deleting project thumbnails on disk.
+// The browser's file type claim is not trusted: the first bytes of the file decide what it really is.
+const fs = require("fs/promises");
+const path = require("path");
+const crypto = require("crypto");
+const HttpError = require("./HttpError");
+
+const UPLOAD_ROOT = path.join(__dirname, "..", "..", "uploads");
+const PROJECT_DIR = path.join(UPLOAD_ROOT, "projects");
+const PUBLIC_PREFIX = "/uploads/projects/";
+
+const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+// Returns "jpg", "png" or "webp", or null when the bytes are not one of those images
+function detectImageType(buffer) {
+    if (buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) return "jpg";
+    if (buffer.length >= 8 && buffer.subarray(0, 8).equals(PNG_SIGNATURE)) return "png";
+    if (buffer.length >= 12 && buffer.subarray(0, 4).toString("ascii") === "RIFF" && buffer.subarray(8, 12).toString("ascii") === "WEBP") return "webp";
+    return null;
+}
+
+// Writes the upload under a random name and returns its public path (for example /uploads/projects/<id>.png)
+async function saveProjectImage(file) {
+    const extension = detectImageType(file.buffer);
+    if (!extension) {
+        throw new HttpError(422, "Please fix the highlighted fields.", { thumbnail: "That file is not a valid JPG, PNG or WebP image." });
+    }
+
+    await fs.mkdir(PROJECT_DIR, { recursive: true });
+    const filename = `${crypto.randomUUID()}.${extension}`;
+    await fs.writeFile(path.join(PROJECT_DIR, filename), file.buffer, { flag: "wx" });
+    return PUBLIC_PREFIX + filename;
+}
+
+// Never trusts a path from the database: only the file name is used, inside the uploads folder
+async function deleteProjectImage(publicPath) {
+    if (typeof publicPath !== "string" || !publicPath.startsWith(PUBLIC_PREFIX)) return;
+    try {
+        await fs.unlink(path.join(PROJECT_DIR, path.basename(publicPath)));
+    } catch (error) {
+        if (error.code !== "ENOENT") console.error("Could not delete image:", error.message);
+    }
+}
+
+module.exports = { UPLOAD_ROOT, saveProjectImage, deleteProjectImage, detectImageType };

@@ -1,27 +1,53 @@
 // Database logic for projects. Controllers call these functions; nothing here touches req or res.
+const mongoose = require("mongoose");
 const Project = require("../models/Project");
 const HttpError = require("../utils/HttpError");
+const { saveProjectImage, deleteProjectImage } = require("../utils/imageUpload");
 
 const { DIFFICULTIES } = Project;
 const AUTHOR_FIELDS = "fullName profileImage";
 const OBJECT_ID = /^[a-f\d]{24}$/i;
 
-// Only these fields can be set from a request body (blocks mass assignment)
+// Only these fields can be set from a request body (blocks mass assignment).
+// The thumbnail is set separately, from a checked upload.
 const EDITABLE = ["title", "description", "technologies", "difficulty", "githubUrl", "liveDemo"];
+
+const SORTS = {
+    latest: { createdAt: -1, _id: -1 },
+    oldest: { createdAt: 1, _id: 1 },
+    liked: { likesCount: -1, createdAt: -1, _id: -1 }
+};
 
 const pick = (body, keys) =>
     Object.fromEntries(keys.filter((key) => body && Object.prototype.hasOwnProperty.call(body, key)).map((key) => [key, body[key]]));
 
 const isText = (value) => typeof value === "string";
+const isTrue = (value) => value === true || value === "true";
 const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const toPositiveInt = (value, fallback, max) => Math.min(Math.max(parseInt(value, 10) || fallback, 1), max);
 
-// What the client receives: likes as a count, plus whether the viewer (if logged in) liked it
+// "React, Node.js" or ["React", "Node.js"] -> ["React", "Node.js"]. Multipart forms send plain text.
+const toList = (value) =>
+    [].concat(value ?? [])
+        .flatMap((item) => (typeof item === "string" ? item.split(",") : []))
+        .map((item) => item.trim())
+        .filter(Boolean);
+
+function readChanges(body = {}) {
+    const changes = pick(body, EDITABLE);
+    if ("technologies" in changes) changes.technologies = toList(changes.technologies);
+    return changes;
+}
+
+// What the client receives: likes as a count, plus what the viewer (if logged in) can do with it
 function present(project, viewer) {
+    const authorId = project.author && (project.author._id || project.author);
     return {
         ...project.toJSON(),
         likes: project.likes.length,
-        likedByMe: viewer ? project.likes.some((userId) => userId.equals(viewer._id)) : false
+        likedByMe: viewer ? project.likes.some((userId) => userId.equals(viewer._id)) : false,
+        isOwner: viewer && authorId ? authorId.equals(viewer._id) : false,
+        authorFollowed: viewer && authorId ? viewer.following.some((userId) => userId.equals(authorId)) : false
     };
 }
 
@@ -32,38 +58,65 @@ function assertOwner(project, user) {
     }
 }
 
-async function listProjects(query, viewer) {
-    const filter = {};
+// Explore (everyone's projects) and My Projects (mineOnly) share this one query.
+// Filtering, sorting and paging all happen in MongoDB.
+async function listProjects(query, viewer, { mineOnly = false } = {}) {
+    const match = {};
+
+    if (mineOnly) {
+        match.author = viewer._id;
+    } else if (isText(query.author) && query.author) {
+        if (!OBJECT_ID.test(query.author)) throw new HttpError(400, "Invalid author id.");
+        match.author = new mongoose.Types.ObjectId(query.author);
+    }
 
     if (isText(query.difficulty) && query.difficulty) {
         if (!DIFFICULTIES.includes(query.difficulty)) throw new HttpError(400, "Invalid difficulty filter.");
-        filter.difficulty = query.difficulty;
+        match.difficulty = query.difficulty;
     }
     if (isText(query.technology) && query.technology) {
-        filter.technologies = { $regex: `^${escapeRegex(query.technology)}$`, $options: "i" };
+        match.technologies = { $regex: `^${escapeRegex(query.technology)}$`, $options: "i" };
     }
     if (isText(query.search) && query.search.trim()) {
-        const pattern = new RegExp(escapeRegex(query.search.trim()), "i");
-        filter.$or = [{ title: pattern }, { description: pattern }, { technologies: pattern }];
-    }
-    if (isText(query.author) && query.author) {
-        if (!OBJECT_ID.test(query.author)) throw new HttpError(400, "Invalid author id.");
-        filter.author = query.author;
+        const pattern = new RegExp(escapeRegex(query.search.trim().slice(0, 100)), "i");
+        match.$or = [{ title: pattern }, { description: pattern }, { technologies: pattern }];
     }
 
-    const sort = query.sort === "oldest" ? { createdAt: 1, _id: 1 } : { createdAt: -1, _id: -1 };
-    const page = toPositiveInt(query.page, 1, 10000);
-    const limit = toPositiveInt(query.limit, 100, 200);
+    const sortName = isText(query.sort) && query.sort ? query.sort : "latest";
+    if (!SORTS[sortName]) throw new HttpError(400, "Invalid sort option. Use latest, oldest or liked.");
 
-    const [projects, total] = await Promise.all([
-        Project.find(filter).sort(sort).skip((page - 1) * limit).limit(limit).populate("author", AUTHOR_FIELDS),
-        Project.countDocuments(filter)
+    const page = toPositiveInt(query.page, 1, 100000);
+    const limit = toPositiveInt(query.limit, 9, 50);
+
+    const [result] = await Project.aggregate([
+        { $match: match },
+        { $addFields: { likesCount: { $size: { $ifNull: ["$likes", []] } } } },
+        { $sort: SORTS[sortName] },
+        { $facet: { items: [{ $skip: (page - 1) * limit }, { $limit: limit }], total: [{ $count: "count" }] } }
     ]);
+
+    const total = result.total[0] ? result.total[0].count : 0;
+    const pages = Math.max(Math.ceil(total / limit), 1);
+
+    const projects = result.items.map((raw) => Project.hydrate(raw));
+    await Project.populate(projects, { path: "author", select: AUTHOR_FIELDS });
 
     return {
         items: projects.map((project) => present(project, viewer)),
-        meta: { total, page, limit, pages: Math.ceil(total / limit) }
+        meta: { total, page, limit, pages, hasPrev: page > 1, hasNext: page < pages }
     };
+}
+
+// The technologies used across projects, for the filter dropdown (case-insensitive, sorted)
+async function listTechnologies(viewer, { mine = false } = {}) {
+    if (mine && !viewer) throw new HttpError(401, "You must be logged in to do that.", null, "TOKEN_MISSING");
+
+    const all = await Project.distinct("technologies", mine ? { author: viewer._id } : {});
+    const unique = new Map();
+    for (const tech of all) {
+        if (!unique.has(tech.toLowerCase())) unique.set(tech.toLowerCase(), tech);
+    }
+    return [...unique.values()].sort((a, b) => a.localeCompare(b));
 }
 
 async function getProject(id, viewer) {
@@ -72,22 +125,54 @@ async function getProject(id, viewer) {
     return present(project, viewer);
 }
 
-async function createProject(body, user) {
-    const project = await Project.create({ ...pick(body, EDITABLE), author: user._id });
+async function createProject(body, user, file) {
+    const project = new Project({ ...readChanges(body), author: user._id });
+    await project.validate(); // reject bad input before anything is written to disk
+
+    if (file) project.thumbnail = await saveProjectImage(file);
+    try {
+        await project.save();
+    } catch (error) {
+        await deleteProjectImage(project.thumbnail); // do not leave an orphan file behind
+        throw error;
+    }
+
     await project.populate("author", AUTHOR_FIELDS);
     return present(project, user);
 }
 
-async function updateProject(id, body, user) {
-    const changes = pick(body, EDITABLE);
-    if (!Object.keys(changes).length) throw new HttpError(400, "Send at least one field to update.");
-
+async function updateProject(id, body, user, file) {
     const project = await Project.findById(id);
     if (!project) throw new HttpError(404, "Project not found.");
     assertOwner(project, user);
 
+    const changes = readChanges(body);
+    const removeImage = isTrue(body && body.removeThumbnail);
+    if (!Object.keys(changes).length && !file && !removeImage) {
+        throw new HttpError(400, "Send at least one field to update.");
+    }
+
+    const oldImage = project.thumbnail;
     project.set(changes);
-    await project.save(); // runs validation
+    await project.validate();
+
+    let newImage = "";
+    if (file) {
+        newImage = await saveProjectImage(file);
+        project.thumbnail = newImage;
+    } else if (removeImage) {
+        project.thumbnail = "";
+    }
+
+    try {
+        await project.save();
+    } catch (error) {
+        await deleteProjectImage(newImage);
+        throw error;
+    }
+
+    if (oldImage && oldImage !== project.thumbnail) await deleteProjectImage(oldImage);
+
     await project.populate("author", AUTHOR_FIELDS);
     return present(project, user);
 }
@@ -96,7 +181,9 @@ async function deleteProject(id, user) {
     const project = await Project.findById(id);
     if (!project) throw new HttpError(404, "Project not found.");
     assertOwner(project, user);
+
     await project.deleteOne();
+    await deleteProjectImage(project.thumbnail);
 }
 
 // $addToSet / $pull are atomic and make liking twice harmless
@@ -107,4 +194,12 @@ async function setLike(id, liked, user) {
     return { likes: project.likes.length, likedByMe: liked };
 }
 
-module.exports = { listProjects, getProject, createProject, updateProject, deleteProject, setLike };
+module.exports = {
+    listProjects,
+    listTechnologies,
+    getProject,
+    createProject,
+    updateProject,
+    deleteProject,
+    setLike
+};

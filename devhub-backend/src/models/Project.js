@@ -34,6 +34,15 @@ const projectSchema = new mongoose.Schema(
         },
         githubUrl: urlField("GitHub link"),
         liveDemo: urlField("Live demo link"),
+        // Public path of the uploaded image, written only by the server (never by the request body)
+        thumbnail: {
+            type: String,
+            default: "",
+            validate: {
+                validator: (value) => value === "" || /^\/uploads\/projects\/[a-f0-9-]{36}\.(jpg|png|webp)$/.test(value),
+                message: "Invalid thumbnail path."
+            }
+        },
         // Users who liked this project. The API reports the count as "likes".
         likes: [{ type: mongoose.Schema.Types.ObjectId, ref: "User" }],
         author: {

@@ -1,4 +1,5 @@
 const service = require("../services/users.service");
+const { presentUser } = require("../utils/presenters");
 const { clearAuthCookie } = require("../utils/token");
 
 async function list(req, res) {
@@ -11,7 +12,11 @@ async function getOne(req, res) {
 }
 
 function me(req, res) {
-    res.json({ data: req.user.toJSON() });
+    res.json({ data: presentUser(req.user) });
+}
+
+async function stats(req, res) {
+    res.json({ data: await service.getStats(req.user) });
 }
 
 async function updateMe(req, res) {
@@ -24,4 +29,12 @@ async function removeMe(req, res) {
     res.json({ message: "Your account was deleted." });
 }
 
-module.exports = { list, getOne, me, updateMe, removeMe };
+async function follow(req, res) {
+    res.json(await service.follow(req.user, req.params.id));
+}
+
+async function unfollow(req, res) {
+    res.json(await service.unfollow(req.user, req.params.id));
+}
+
+module.exports = { list, getOne, me, stats, updateMe, removeMe, follow, unfollow };

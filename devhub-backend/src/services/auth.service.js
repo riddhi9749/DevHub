@@ -3,6 +3,7 @@ const bcrypt = require("bcryptjs");
 const User = require("../models/User");
 const HttpError = require("../utils/HttpError");
 const { signToken } = require("../utils/token");
+const { presentUser } = require("../utils/presenters");
 
 // A real bcrypt hash of a random string. It is compared against when the email does not exist,
 // so "unknown email" and "wrong password" take the same time and cannot be told apart.
@@ -18,7 +19,7 @@ async function register(body = {}) {
     // Only these three fields are accepted from the public. The model checks the rest
     // (name length, email format, password strength) and the unique email index blocks duplicates.
     const user = await User.create({ fullName, email, password });
-    return user.toJSON();
+    return presentUser(user);
 }
 
 async function login(body = {}) {
@@ -36,7 +37,7 @@ async function login(body = {}) {
         throw new HttpError(401, "Incorrect email or password.", null, "INVALID_CREDENTIALS");
     }
 
-    return { user: user.toJSON(), token: signToken(user) };
+    return { user: presentUser(user), token: signToken(user) };
 }
 
 module.exports = { register, login };

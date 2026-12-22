@@ -25,6 +25,9 @@ const isDatabaseDown = (err) =>
     ["MongooseServerSelectionError", "MongoServerSelectionError", "MongoNetworkError", "MongoNetworkTimeoutError"].includes(err.name) ||
     /buffering timed out/i.test(err.message || "");
 
+const isBrokenUpload = (err) =>
+    /Unexpected end of form|Malformed part header|Boundary not found|Multipart: /i.test(err.message || "");
+
 // Express recognises an error handler by its four parameters
 function errorHandler(err, req, res, next) {
     if (res.headersSent) return next(err);
@@ -40,6 +43,21 @@ function errorHandler(err, req, res, next) {
     // Errors thrown on purpose with new HttpError(status, message, errors, code)
     if (err instanceof HttpError) {
         return send(res, err.status, { message: err.message, errors: err.errors, code: err.code });
+    }
+
+    // Image upload problems (multer)
+    if (err.name === "MulterError") {
+        if (err.code === "LIMIT_FILE_SIZE") {
+            return send(res, 413, {
+                message: "The image is too large. The maximum size is 2 MB.",
+                errors: { thumbnail: "Image must be 2 MB or smaller." },
+                code: "FILE_TOO_LARGE"
+            });
+        }
+        return send(res, 400, { message: "The upload could not be read.", errors: { thumbnail: "Upload one image file." }, code: "UPLOAD_ERROR" });
+    }
+    if (isBrokenUpload(err)) {
+        return send(res, 400, { message: "The upload could not be read.", code: "UPLOAD_ERROR" });
     }
 
     // Safety net for token errors that were not turned into HttpError

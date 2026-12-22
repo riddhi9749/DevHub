@@ -1,46 +1,28 @@
 /*
  * DevHub API client. The ONLY file that talks to the server.
- * dashboard.js calls window.DevHub.api and never touches fetch or localStorage.
+ * The UI calls window.DevHub.api and never uses fetch or the token storage directly.
  *
- * Backend contract (MongoDB + Express). JSON everywhere, "Authorization: Bearer <token>" if a token is stored.
- *
- *   POST   /auth/register       -> 201  { message, data: user }   body: { fullName, email, password, confirmPassword }
- *   POST   /auth/login          -> 200  { message, token, data: user }   body: { email, password, remember }
- *   POST   /auth/logout         -> 200  { message }
- *   GET    /users/me            -> 200  { data: user }      (needs login)      user = { fullName, bio, skills: [string], github, linkedin, profileImage, ... }
- *   GET    /projects            -> 200  { data: [project], meta }
- *   POST   /projects            -> 201  { data: project }
- *                                  body: { title, description, technologies: [string], difficulty, githubUrl, liveDemo }
- *   POST   /projects/:id/like   -> 200  { likes, likedByMe }   (like)
- *   DELETE /projects/:id/like   -> 200  { likes, likedByMe }   (unlike)
- *
- *   project = { id | _id, title, description, technologies: [string], difficulty: "Beginner" | "Intermediate" | "Advanced",
- *               likes (count), likedByMe, createdAt (ISO string), githubUrl, liveDemo }
- *
- *   Errors: any non-2xx status with { message, code } and, for validation (422), { errors: { fieldName: "message" } }
- *   Login errors the UI reacts to: INVALID_CREDENTIALS, TOKEN_MISSING, TOKEN_EXPIRED, TOKEN_INVALID, USER_NOT_FOUND,
- *   EMAIL_TAKEN, RATE_LIMITED, FORBIDDEN
- *
- * The form uses the names tech / github / demo; the server uses technologies / githubUrl / liveDemo.
- * This file translates in both directions so the rest of the UI never has to care.
+ * Every request sends "Authorization: Bearer <token>" when a login exists.
+ * Errors are thrown as ApiError { message, status, code, fields }.
  */
 (function () {
     const config = window.DEVHUB_CONFIG;
     const DIFFICULTIES = ["Beginner", "Intermediate", "Advanced"];
+    const SERVER_ORIGIN = new URL(config.API_BASE_URL, window.location.href).origin;
 
     class ApiError extends Error {
-        constructor(message, { status = 0, fields = null, code = null } = {}) {
+        constructor(message, { status = 0, fields = null, code = null, aborted = false } = {}) {
             super(message);
             this.name = "ApiError";
             this.status = status;
             this.fields = fields; // { fieldName: message } for validation errors
             this.code = code;     // short reason from the server, for example TOKEN_EXPIRED
+            this.aborted = aborted;
         }
     }
 
     // ===== Login session =====
-    // "Remember me" keeps the token in localStorage; otherwise it lives in sessionStorage and
-    // disappears when the tab closes. The server also sets an httpOnly cookie for same-site deployments.
+    // "Remember me" keeps the token in localStorage; otherwise it lives in sessionStorage.
     const TOKEN_KEY = "devhub_token";
     const USER_KEY = "devhub_user";
 
@@ -62,7 +44,6 @@
         return null;
     }
 
-    // When the token stops working, according to the token itself (0 if it cannot be read)
     function tokenExpiry(token) {
         try {
             const part = token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
@@ -106,19 +87,22 @@
         }
     };
 
-    // ===== Turn whatever the server sends into the one shape the UI uses =====
+    // ===== Server data -> the one shape the UI uses =====
     function safeLink(value) {
         if (typeof value !== "string" || !value || value === "#") return "";
         try { return ["http:", "https:"].includes(new URL(value).protocol) ? value : ""; } catch (e) { return ""; }
     }
 
+    const imageUrl = (value) => (typeof value === "string" && /^\/uploads\/projects\/[\w.-]+$/.test(value) ? SERVER_ORIGIN + value : "");
+
     function normalizeProject(raw) {
         if (!raw || typeof raw !== "object") return null;
         const id = raw.id ?? raw._id;
         const tech = Array.isArray(raw.tech) ? raw.tech : raw.technologies;
-        if ((typeof id !== "string" && !Number.isFinite(id)) || typeof raw.title !== "string"
-            || typeof raw.description !== "string" || !Array.isArray(tech) || !DIFFICULTIES.includes(raw.difficulty)) return null;
+        if (typeof id !== "string" || typeof raw.title !== "string" || typeof raw.description !== "string"
+            || !Array.isArray(tech) || !DIFFICULTIES.includes(raw.difficulty)) return null;
 
+        const author = raw.author && typeof raw.author === "object" ? raw.author : null;
         return {
             id,
             title: raw.title,
@@ -127,22 +111,35 @@
             difficulty: raw.difficulty,
             likes: Number(raw.likes ?? raw.likesCount) || 0,
             likedByMe: Boolean(raw.likedByMe),
-            date: String(raw.createdAt ?? raw.date ?? ""),
-            github: safeLink(raw.githubUrl ?? raw.github),   // never trust links from storage or a server
-            demo: safeLink(raw.liveDemo ?? raw.demo)
+            date: String(raw.createdAt ?? ""),
+            github: safeLink(raw.githubUrl),
+            demo: safeLink(raw.liveDemo),
+            thumbnail: imageUrl(raw.thumbnail),
+            isOwner: Boolean(raw.isOwner),
+            authorFollowed: Boolean(raw.authorFollowed),
+            author: author ? { id: String(author.id ?? author._id ?? ""), name: String(author.fullName ?? "") } : null
+        };
+    }
+
+    function normalizeMeta(raw, count) {
+        const total = Number(raw?.total) || 0;
+        return {
+            total,
+            page: Number(raw?.page) || 1,
+            limit: Number(raw?.limit) || count || 9,
+            pages: Number(raw?.pages) || 1,
+            hasPrev: Boolean(raw?.hasPrev),
+            hasNext: Boolean(raw?.hasNext)
         };
     }
 
     function normalizeProfile(raw) {
-        const name = raw?.fullName ?? raw?.name;
-        if (!raw || typeof raw !== "object" || typeof name !== "string") return null;
+        if (!raw || typeof raw !== "object" || typeof raw.fullName !== "string") return null;
         return {
-            name,
-            username: String(raw.username ?? ""),
+            id: String(raw.id ?? ""),
+            name: raw.fullName,
             bio: String(raw.bio ?? ""),
-            skills: Array.isArray(raw.skills) ? raw.skills.filter((s) => typeof s === "string") : [],
-            followers: Number(raw.followers) || 0,
-            following: Number(raw.following) || 0
+            skills: Array.isArray(raw.skills) ? raw.skills.filter((s) => typeof s === "string") : []
         };
     }
 
@@ -150,117 +147,144 @@
 
     // Server field names -> the form's field names, for validation errors
     const FORM_FIELDS = { technologies: "tech", githubUrl: "github", liveDemo: "demo" };
-    const toFormFields = (errors) => (errors
+    const toFormFields = (errors) => (errors && typeof errors === "object"
         ? Object.fromEntries(Object.entries(errors).map(([name, message]) => [FORM_FIELDS[name] ?? name, message]))
         : null);
 
-    // ===== Real backend (used when USE_MOCK_API is false) =====
-    function createHttpApi() {
-        async function request(path, { method = "GET", body, auth = true } = {}) {
-            const headers = { Accept: "application/json" };
-            if (body) headers["Content-Type"] = "application/json";
-            const token = auth ? session.getToken() : null;
-            if (token) headers.Authorization = `Bearer ${token}`;
+    // ===== HTTP =====
+    async function request(path, { method = "GET", json, form, query, auth = true, signal } = {}) {
+        const headers = { Accept: "application/json" };
+        let body;
+        if (form) body = form; // the browser sets the multipart boundary itself
+        else if (json) { headers["Content-Type"] = "application/json"; body = JSON.stringify(json); }
 
-            const controller = new AbortController();
-            const timer = setTimeout(() => controller.abort(), config.REQUEST_TIMEOUT_MS);
-            let response;
-            try {
-                response = await fetch(config.API_BASE_URL + path, {
-                    method, headers, signal: controller.signal, body: body ? JSON.stringify(body) : undefined
-                });
-            } catch (e) {
-                throw new ApiError("Can't reach the server. Check your connection and try again.");
-            } finally {
-                clearTimeout(timer);
-            }
+        const token = auth ? session.getToken() : null;
+        if (token) headers.Authorization = `Bearer ${token}`;
 
-            const data = response.status === 204 ? null : await response.json().catch(() => null);
-            if (!response.ok) {
-                // A rejected login token (missing, expired, invalid) sends the user back to the login page
-                if (response.status === 401 && auth && data?.code !== "INVALID_CREDENTIALS") {
-                    session.expire(data?.code === "TOKEN_EXPIRED" ? "expired" : "login");
-                }
-                throw new ApiError(data?.message || `Something went wrong (error ${response.status}).`,
-                    { status: response.status, fields: toFormFields(data?.errors), code: data?.code || null });
+        let url = config.API_BASE_URL + path;
+        if (query) {
+            const params = new URLSearchParams();
+            for (const [key, value] of Object.entries(query)) {
+                if (value !== undefined && value !== null && value !== "") params.set(key, value);
             }
-            return data;
+            if ([...params].length) url += `?${params}`;
         }
 
-        return {
-            async register(input) {
-                const body = { fullName: input.fullName, email: input.email, password: input.password, confirmPassword: input.confirmPassword };
-                return unwrap(await request("/auth/register", { method: "POST", body, auth: false }));
-            },
-            async login({ email, password, remember }) {
-                const result = await request("/auth/login", { method: "POST", body: { email, password, remember }, auth: false });
-                if (typeof result?.token !== "string") throw new ApiError("The server sent an unexpected response.");
-                return { token: result.token, user: result.data };
-            },
-            async logout() {
-                await request("/auth/logout", { method: "POST", auth: false }).catch(() => {});
-            },
-            async getProjects() {
-                const data = unwrap(await request("/projects"));
-                return Array.isArray(data) ? data : data?.projects ?? [];
-            },
-            async getProfile() {
-                return unwrap(await request("/users/me")); // the logged-in user once login exists (Day 9)
-            },
-            async createProject(input) {
-                const body = {
-                    title: input.title,
-                    description: input.description,
-                    technologies: input.tech,
-                    difficulty: input.difficulty,
-                    githubUrl: input.github,
-                    liveDemo: input.demo
-                };
-                const data = unwrap(await request("/projects", { method: "POST", body }));
-                return data?.project ?? data;
-            },
-            async setLike(id, liked) {
-                return unwrap(await request(`/projects/${encodeURIComponent(id)}/like`, { method: liked ? "POST" : "DELETE" }));
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort("timeout"), config.REQUEST_TIMEOUT_MS);
+        const onAbort = () => controller.abort("cancelled");
+        if (signal) signal.aborted ? onAbort() : signal.addEventListener("abort", onAbort, { once: true });
+
+        let response;
+        try {
+            response = await fetch(url, { method, headers, body, signal: controller.signal });
+        } catch (e) {
+            if (controller.signal.reason === "cancelled") throw new ApiError("Request cancelled.", { aborted: true });
+            throw new ApiError(controller.signal.reason === "timeout"
+                ? "The server took too long to answer. Try again."
+                : "Can't reach the server. Check your connection and try again.", { code: "NETWORK" });
+        } finally {
+            clearTimeout(timer);
+            if (signal) signal.removeEventListener("abort", onAbort);
+        }
+
+        const data = response.status === 204 ? null : await response.json().catch(() => null);
+        if (!response.ok) {
+            const error = new ApiError(data?.message || `Something went wrong (error ${response.status}).`,
+                { status: response.status, fields: toFormFields(data?.errors), code: data?.code || null });
+            // A rejected login token (missing, expired, invalid) sends the user back to the login page
+            if (response.status === 401 && auth && data?.code !== "INVALID_CREDENTIALS") {
+                session.expire(data?.code === "TOKEN_EXPIRED" ? "expired" : "login");
             }
-        };
+            throw error;
+        }
+        return data;
     }
 
-    const impl = config.USE_MOCK_API ? window.DevHubMock.create({ ApiError, config }) : createHttpApi();
+    // Project form values -> multipart body (needed to send the image)
+    function projectForm(input) {
+        const form = new FormData();
+        form.set("title", input.title ?? "");
+        form.set("description", input.description ?? "");
+        form.set("technologies", (input.tech ?? []).join(","));
+        form.set("difficulty", input.difficulty ?? "");
+        form.set("githubUrl", input.github ?? "");
+        form.set("liveDemo", input.demo ?? "");
+        if (input.thumbnail instanceof File) form.set("thumbnail", input.thumbnail);
+        if (input.removeThumbnail) form.set("removeThumbnail", "true");
+        return form;
+    }
+
+    const listOf = (body) => {
+        const items = (Array.isArray(body?.data) ? body.data : []).map(normalizeProject).filter(Boolean);
+        return { items, meta: normalizeMeta(body?.meta, items.length) };
+    };
+
+    const enc = encodeURIComponent;
+    const toProject = (body) => {
+        const project = normalizeProject(unwrap(body));
+        if (!project) throw new ApiError("The server sent an unexpected response.");
+        return project;
+    };
 
     // ===== Public API used by the UI =====
     const api = {
         async register(input) {
-            if (!impl.register) throw new ApiError("Signing up needs the real server. Set USE_MOCK_API to false in js/config.js.");
-            return impl.register(input);
+            const json = { fullName: input.fullName, email: input.email, password: input.password, confirmPassword: input.confirmPassword };
+            return unwrap(await request("/auth/register", { method: "POST", json, auth: false }));
         },
         async login({ email, password, remember = false }) {
-            if (!impl.login) throw new ApiError("Logging in needs the real server. Set USE_MOCK_API to false in js/config.js.");
-            const { token, user } = await impl.login({ email, password, remember });
-            session.save(token, user, remember);
-            return user;
+            const result = await request("/auth/login", { method: "POST", json: { email, password, remember }, auth: false });
+            if (typeof result?.token !== "string") throw new ApiError("The server sent an unexpected response.");
+            session.save(result.token, result.data, remember);
+            return result.data;
         },
         async logout() {
             try {
-                if (impl.logout) await impl.logout();
+                await request("/auth/logout", { method: "POST", auth: false }).catch(() => {});
             } finally {
                 session.clear();
             }
         },
-        async getProjects() {
-            const list = await impl.getProjects();
-            return (Array.isArray(list) ? list : []).map(normalizeProject).filter(Boolean);
+        async getProfile(options = {}) {
+            return normalizeProfile(unwrap(await request("/users/me", options)));
         },
-        async getProfile() {
-            return normalizeProfile(await impl.getProfile());
+        async getStats(options = {}) {
+            const data = unwrap(await request("/users/me/stats", options)) || {};
+            return {
+                totalProjects: Number(data.totalProjects) || 0,
+                totalLikes: Number(data.totalLikes) || 0,
+                followers: Number(data.followers) || 0,
+                following: Number(data.following) || 0
+            };
+        },
+        // query: { search, technology, difficulty, sort, page, limit }
+        async getProjects(query, options = {}) {
+            return listOf(await request("/projects", { query, ...options }));
+        },
+        async getMyProjects(query, options = {}) {
+            return listOf(await request("/projects/my", { query, ...options }));
+        },
+        async getTechnologies({ mine = false } = {}, options = {}) {
+            const body = await request("/projects/technologies", { query: { mine: mine ? "true" : "" }, ...options });
+            return (Array.isArray(body?.data) ? body.data : []).filter((t) => typeof t === "string");
         },
         async createProject(input) {
-            const project = normalizeProject(await impl.createProject(input));
-            if (!project) throw new ApiError("The server sent an unexpected response.");
-            return project;
+            return toProject(await request("/projects", { method: "POST", form: projectForm(input) }));
+        },
+        async updateProject(id, input) {
+            return toProject(await request(`/projects/${enc(id)}`, { method: "PUT", form: projectForm(input) }));
+        },
+        async deleteProject(id) {
+            await request(`/projects/${enc(id)}`, { method: "DELETE" });
         },
         async setLike(id, liked) {
-            const result = await impl.setLike(id, liked);
+            const result = await request(`/projects/${enc(id)}/like`, { method: liked ? "POST" : "DELETE" });
             return { likes: Number(result?.likes ?? result?.likesCount) || 0, likedByMe: result?.likedByMe ?? liked };
+        },
+        async setFollow(userId, follow) {
+            const result = await request(`/users/${enc(userId)}/follow`, { method: follow ? "POST" : "DELETE" });
+            return { following: Boolean(result?.following), followersCount: Number(result?.followersCount) || 0 };
         }
     };
 

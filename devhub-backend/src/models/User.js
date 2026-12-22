@@ -47,7 +47,10 @@ const userSchema = new mongoose.Schema(
         },
         github: urlField("GitHub link"),
         linkedin: urlField("LinkedIn link"),
-        profileImage: urlField("Profile image link")
+        profileImage: urlField("Profile image link"),
+        // Ids of the users who follow this user, and of the users this user follows
+        followers: [{ type: mongoose.Schema.Types.ObjectId, ref: "User" }],
+        following: [{ type: mongoose.Schema.Types.ObjectId, ref: "User" }]
     },
     { timestamps: true, toJSON: jsonOptions }
 );

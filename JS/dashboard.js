@@ -1,322 +1,373 @@
-// Dashboard UI. All data comes from js/api.js. This file never uses fetch or localStorage.
-const { api } = window.DevHub;
+// Dashboard controller: views, lists (search, filters, sort, pagination), stats and project actions.
+(function () {
+    const { api, session } = window.DevHub;
+    const ui = window.DevHubUI;
+    const { esc, debounce, initials, notifyError } = ui.utils;
+    const render = ui.render;
 
-const $ = (id) => document.getElementById(id);
-const grid = $("project-grid");
-const toastEl = $("toast");
+    const PAGE_SIZE = 9;
+    const VIEWS = ["overview", "my-projects", "explore"];
+    const $ = (selector, root = document) => root.querySelector(selector);
+    const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 
-// ===== State =====
-let projects = [];
-let status = "loading"; // "loading" | "ready" | "error"
-let loadError = "";
-let newestId = null;
-let toastTimer;
-const pendingLikes = new Set();
+    // Every project the page has loaded, so Edit can prefill without another request
+    const registry = new Map();
+    const remember = (items) => items.forEach((item) => registry.set(item.id, item));
 
-// ===== Helpers =====
-const svg = (path) => `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">${path}</svg>`;
-const ICONS = {
-    heart: svg('<path d="M12 20s-8-4.800-8-11a4.500 4.500 0 0 1 8-2.800A4.500 4.500 0 0 1 20 9c0 6.200-8 11-8 11z"/>'),
-    code: svg('<path d="m8 7-5 5 5 5M16 7l5 5-5 5"/>'),
-    link: svg('<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>')
-};
+    // ===== Lists: My Projects and Explore share one implementation =====
+    function createList(root, scope) {
+        root.innerHTML = render.listShell(scope);
+        const els = {
+            search: $(".f-search", root), tech: $(".f-tech", root), diff: $(".f-diff", root), sort: $(".f-sort", root),
+            clear: $(".f-clear", root), text: $(".results-text", root), spinner: $(".spinner", root),
+            grid: $(".results", root), pager: $(".pager", root)
+        };
+        const state = { search: "", technology: "", difficulty: "", sort: "latest", page: 1 };
+        let controller = null;
+        let loaded = false;
+        let stale = true;
+        let lastMeta = null;
 
-const esc = (value) => String(value).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const initials = (title) => title.split(/\s+/).map((word) => word[0]).join("").slice(0, 2).toUpperCase();
-// The server does not send a cover color, so derive a steady one from the title
-const hueFor = (title) => [...title].reduce((hue, char) => (hue * 31 + char.charCodeAt(0)) % 360, 0);
+        const hasFilters = () => Boolean(state.search || state.technology || state.difficulty || state.sort !== "latest");
+        const fetcher = () => (scope === "mine" ? api.getMyProjects : api.getProjects);
 
-function toast(message) {
-    toastEl.textContent = message;
-    clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => (toastEl.textContent = ""), 3200);
-}
+        function syncControls() {
+            els.search.value = state.search;
+            els.diff.value = state.difficulty;
+            els.sort.value = state.sort;
+            els.clear.hidden = !hasFilters();
+        }
 
-// ===== Rendering =====
-function skeletonHTML() {
-    const card = '<div class="project-card panel skeleton" aria-hidden="true"><div class="cover"></div><div class="card-body"><span class="line w60"></span><span class="line"></span><span class="line w80"></span></div></div>';
-    return card.repeat(6);
-}
+        async function loadTechnologies() {
+            try {
+                els.tech.innerHTML = render.techOptions(await api.getTechnologies({ mine: scope === "mine" }), state.technology);
+                els.tech.value = state.technology;
+            } catch (error) { /* the filter keeps working with what it has */ }
+        }
 
-function cardHTML(project, index) {
-    const hue = hueFor(project.title);
-    return `
-    <article class="project-card panel${project.id === newestId ? " is-new" : ""}" style="animation-delay:${index * 50}ms">
-        <div class="cover" aria-hidden="true" style="background:linear-gradient(135deg,hsl(${hue} 80% 55%),hsl(${hue + 40} 70% 32%))">${esc(initials(project.title))}</div>
-        <div class="card-body">
-            <div class="card-head">
-                <h3>${esc(project.title)}</h3>
-                <span class="badge ${project.difficulty.toLowerCase()}">${esc(project.difficulty)}</span>
-            </div>
-            <p>${esc(project.description)}</p>
-            <ul class="tags" aria-label="Technologies">${project.tech.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>
-            <div class="card-actions">
-                ${project.github ? `<a class="secondary-btn" href="${esc(project.github)}" target="_blank" rel="noopener noreferrer">${ICONS.code} GitHub</a>` : ""}
-                ${project.demo ? `<a class="secondary-btn" href="${esc(project.demo)}" target="_blank" rel="noopener noreferrer">${ICONS.link} Demo</a>` : ""}
-                <button type="button" class="like" data-id="${esc(project.id)}" aria-pressed="${project.likedByMe}" aria-label="Like ${esc(project.title)}">${ICONS.heart}<span>${project.likes}</span></button>
-            </div>
-        </div>
-    </article>`;
-}
+        async function load() {
+            controller?.abort();
+            controller = new AbortController();
+            const { signal } = controller;
+            stale = false;
 
-const controls = { search: $("filter-search"), tech: $("filter-tech"), level: $("filter-level"), sort: $("filter-sort") };
+            const first = !loaded;
+            els.grid.setAttribute("aria-busy", "true");
+            els.grid.classList.toggle("is-loading", !first);
+            els.spinner.hidden = false;
+            if (first) {
+                els.grid.innerHTML = render.skeletonCards(6);
+                els.text.textContent = "Loading projects…";
+            }
+            els.pager.hidden = true;
 
-function fillTechOptions() {
-    const selected = controls.tech.value;
-    controls.tech.length = 1;
-    [...new Set(projects.flatMap((p) => p.tech))]
-        .sort((a, b) => a.localeCompare(b))
-        .forEach((tech) => controls.tech.add(new Option(tech, tech)));
-    controls.tech.value = selected;
-}
+            try {
+                const { items, meta } = await fetcher()({
+                    search: state.search, technology: state.technology, difficulty: state.difficulty,
+                    sort: state.sort, page: state.page, limit: PAGE_SIZE
+                }, { signal });
+                if (signal.aborted) return;
 
-function render() {
-    grid.setAttribute("aria-busy", String(status === "loading"));
-    $("add-project-btn").disabled = status !== "ready";
+                // The last page can disappear after a delete: go back one page
+                if (!items.length && meta.total > 0 && state.page > meta.pages) {
+                    state.page = meta.pages;
+                    return load();
+                }
+                loaded = true;
+                lastMeta = meta;
+                remember(items);
+                paint(items, meta);
+            } catch (error) {
+                if (error.aborted || signal.aborted) return;
+                loaded = true;
+                els.grid.innerHTML = render.errorState(error.message);
+                els.text.textContent = "";
+                if (error.status === 401 || error.status === 403) notifyError(error);
+            } finally {
+                if (!signal.aborted) {
+                    els.grid.setAttribute("aria-busy", "false");
+                    els.grid.classList.remove("is-loading");
+                    els.spinner.hidden = true;
+                }
+            }
+        }
 
-    if (status === "loading") {
-        grid.innerHTML = skeletonHTML();
-        $("result-count").textContent = "Loading projects…";
-        return;
+        function paint(items, meta) {
+            syncControls();
+            if (!items.length) {
+                const filtered = Boolean(state.search || state.technology || state.difficulty);
+                els.text.textContent = filtered ? "No projects found" : "";
+                els.grid.innerHTML = filtered
+                    ? render.emptyState({ title: "No projects match your filters", text: "Try a different search, or clear the filters to see everything.", actionLabel: "Clear filters", action: "clear" })
+                    : scope === "mine"
+                        ? render.emptyState({ title: "You haven't added any projects yet", text: "Share your first project to start building your portfolio.", actionLabel: "Add your first project", action: "add-project" })
+                        : render.emptyState({ title: "No projects to explore yet", text: "Be the first to share a project with the community." , actionLabel: "Add a project", action: "add-project" });
+                els.pager.hidden = true;
+                return;
+            }
+            const from = (meta.page - 1) * meta.limit + 1;
+            els.text.textContent = `Showing ${from}–${from + items.length - 1} of ${meta.total} project${meta.total === 1 ? "" : "s"}`;
+            els.grid.innerHTML = items.map(render.projectCard).join("");
+            els.pager.innerHTML = render.pagination(meta);
+            els.pager.hidden = meta.pages <= 1;
+        }
+
+        const reloadFromStart = () => { state.page = 1; load(); };
+        const debouncedSearch = debounce(() => { state.search = els.search.value.trim(); reloadFromStart(); });
+
+        els.search.addEventListener("input", () => { els.clear.hidden = !(els.search.value.trim() || state.technology || state.difficulty || state.sort !== "latest"); debouncedSearch(); });
+        els.search.addEventListener("keydown", (event) => { if (event.key === "Enter") { debouncedSearch.cancel(); state.search = els.search.value.trim(); reloadFromStart(); } });
+        els.tech.addEventListener("change", () => { state.technology = els.tech.value; reloadFromStart(); });
+        els.diff.addEventListener("change", () => { state.difficulty = els.diff.value; reloadFromStart(); });
+        els.sort.addEventListener("change", () => { state.sort = els.sort.value; reloadFromStart(); });
+        els.pager.addEventListener("click", (event) => {
+            const button = event.target.closest("[data-page]");
+            if (!button || button.disabled) return;
+            state.page = Number(button.dataset.page);
+            load();
+            root.scrollIntoView({ behavior: "smooth", block: "start" });
+        });
+
+        return {
+            scope,
+            root,
+            markStale() { stale = true; },
+            isStale: () => stale,
+            reload() { loadTechnologies(); return load(); },
+            ensureLoaded() { if (stale) this.reload(); },
+            setSearch(value) { state.search = value.trim(); state.page = 1; syncControls(); },
+            clearFilters() {
+                Object.assign(state, { search: "", technology: "", difficulty: "", sort: "latest", page: 1 });
+                els.tech.value = "";
+                syncControls();
+                load();
+            },
+            retry: load,
+            getMeta: () => lastMeta
+        };
     }
-    if (status === "error") {
-        grid.innerHTML = `<div class="state-box panel" role="alert"><strong>Couldn't load projects</strong><p class="muted">${esc(loadError)}</p><button type="button" class="secondary-btn" data-action="retry">Try again</button></div>`;
-        $("result-count").textContent = "";
-        return;
-    }
 
-    const query = controls.search.value.trim().toLowerCase();
-    const list = projects
-        .filter((p) => !query || `${p.title} ${p.description} ${p.tech.join(" ")}`.toLowerCase().includes(query))
-        .filter((p) => !controls.tech.value || p.tech.includes(controls.tech.value))
-        .filter((p) => !controls.level.value || p.difficulty === controls.level.value)
-        .sort((a, b) => ({
-            latest: b.date.localeCompare(a.date),
-            oldest: a.date.localeCompare(b.date),
-            liked: b.likes - a.likes
-        }[controls.sort.value]));
-
-    const empty = projects.length ? "No projects match your filters." : "No projects yet. Add your first one.";
-    grid.innerHTML = list.length ? list.map(cardHTML).join("") : `<p class="empty muted">${empty}</p>`;
-    $("result-count").textContent = `${list.length} of ${projects.length} projects`;
-}
-
-// ===== Loading data =====
-async function loadProjects() {
-    status = "loading";
-    render();
-    try {
-        projects = await api.getProjects();
-        status = "ready";
-        fillTechOptions();
-    } catch (error) {
-        status = "error";
-        loadError = error.message;
-    }
-    render();
-}
-
-// ===== Filters =====
-Object.values(controls).forEach((control) => control.addEventListener("input", render));
-$("global-search").addEventListener("input", (event) => {
-    controls.search.value = event.target.value;
-    render();
-});
-
-// ===== Grid clicks: retry and like =====
-grid.addEventListener("click", (event) => {
-    if (event.target.closest('[data-action="retry"]')) return loadProjects();
-    const button = event.target.closest(".like");
-    if (button) toggleLike(button.dataset.id);
-});
-
-const focusLike = (id) => grid.querySelector(`.like[data-id="${CSS.escape(String(id))}"]`)?.focus();
-
-// Optimistic: update the screen at once, undo it if the server says no
-async function toggleLike(id) {
-    const project = projects.find((p) => String(p.id) === id);
-    if (!project || pendingLikes.has(project.id)) return;
-
-    const before = { likes: project.likes, likedByMe: project.likedByMe };
-    const liked = !project.likedByMe;
-    pendingLikes.add(project.id);
-    project.likedByMe = liked;
-    project.likes += liked ? 1 : -1;
-    render();
-    focusLike(project.id);
-
-    try {
-        Object.assign(project, await api.setLike(project.id, liked));
-    } catch (error) {
-        Object.assign(project, before);
-        toast(error.message);
-    } finally {
-        pendingLikes.delete(project.id);
-        render();
-        focusLike(project.id);
-    }
-}
-
-// ===== Add project =====
-const modal = $("project-modal");
-const form = $("project-form");
-const submitButton = $("project-submit");
-const TECH_HINT = "Separate with commas.";
-
-// Splits "React, node.js" into a list, ignoring blanks and repeats such as "react" and "React"
-const parseTech = (value) => {
-    const seen = new Set();
-    return value.split(",").map((t) => t.trim()).filter((t) => t && !seen.has(t.toLowerCase()) && seen.add(t.toLowerCase()));
-};
-const isWebUrl = (value) => {
-    try { return ["http:", "https:"].includes(new URL(value).protocol); } catch (e) { return false; }
-};
-
-const rules = {
-    title: (v) => (v.trim().length >= 3 ? "" : "Enter a title of at least 3 characters."),
-    description: (v) => (v.trim().length >= 10 ? "" : "Describe your project in at least 10 characters."),
-    tech: (v) => (parseTech(v).length ? "" : "Add at least one technology, separated by commas."),
-    github: (v) => (!v.trim() || isWebUrl(v.trim()) ? "" : "Enter a full link starting with https://"),
-    demo: (v) => (!v.trim() || isWebUrl(v.trim()) ? "" : "Enter a full link starting with https://")
-};
-
-function showFieldError(field, message) {
-    field.setAttribute("aria-invalid", String(Boolean(message)));
-    $(`${field.id}-error`).textContent = message || (field.name === "tech" ? TECH_HINT : "");
-}
-
-const validateField = (field) => {
-    const message = rules[field.name](field.value);
-    showFieldError(field, message);
-    return !message;
-};
-
-function openModal() {
-    form.reset();
-    form.querySelectorAll("[aria-invalid]").forEach((field) => field.removeAttribute("aria-invalid"));
-    form.querySelectorAll(".form-error").forEach((el) => (el.textContent = ""));
-    $("p-tech-error").textContent = TECH_HINT;
-    modal.showModal();
-    $("p-title").focus();
-}
-
-function closeModal() {
-    modal.close();
-    $("add-project-btn").focus();
-}
-
-$("add-project-btn").addEventListener("click", openModal);
-$("modal-close").addEventListener("click", closeModal);
-$("modal-cancel").addEventListener("click", closeModal);
-modal.addEventListener("click", (event) => { if (event.target === modal) closeModal(); });
-
-form.addEventListener("focusout", (event) => {
-    if (event.target.name in rules && event.target.value) validateField(event.target);
-});
-form.addEventListener("input", (event) => {
-    $("form-error").textContent = "";
-    if (event.target.getAttribute("aria-invalid") === "true") validateField(event.target);
-});
-
-function setSaving(saving) {
-    submitButton.disabled = saving;
-    submitButton.textContent = saving ? "Adding…" : "Add project";
-}
-
-form.addEventListener("submit", async (event) => {
-    event.preventDefault();
-    const invalid = Object.keys(rules).map((name) => form.elements[name]).filter((field) => !validateField(field));
-    if (invalid.length) return invalid[0].focus();
-
-    // Only what the user typed. The server decides id, date and likes.
-    const input = {
-        title: form.elements.title.value.trim(),
-        description: form.elements.description.value.trim(),
-        tech: parseTech(form.elements.tech.value),
-        difficulty: form.elements.difficulty.value,
-        github: form.elements.github.value.trim(),
-        demo: form.elements.demo.value.trim()
+    const lists = {
+        "my-projects": createList($('[data-scope="mine"]'), "mine"),
+        explore: createList($('[data-scope="explore"]'), "explore")
     };
+    const listOf = (element) => Object.values(lists).find((list) => list.root.contains(element));
 
-    setSaving(true);
-    try {
-        const project = await api.createProject(input);
-        projects.unshift(project);
-        newestId = project.id;
-        fillTechOptions();
+    // ===== Overview: profile, statistics and latest projects =====
+    const overviewGrid = $("#overview-grid");
 
-        // Clear filters so the new project is visible straight away
-        controls.search.value = "";
-        $("global-search").value = "";
-        controls.tech.value = "";
-        controls.level.value = "";
-        controls.sort.value = "latest";
-
-        modal.close();
-        render();
-        grid.querySelector(".is-new")?.scrollIntoView({ behavior: "smooth", block: "center" });
-        toast(`"${project.title}" was added.`);
-    } catch (error) {
-        // Validation errors from the server go under the matching fields
-        const fields = Object.entries(error.fields || {}).filter(([name]) => form.elements[name]);
-        fields.forEach(([name, message]) => showFieldError(form.elements[name], String(message)));
-        if (fields.length) form.elements[fields[0][0]].focus();
-        else $("form-error").textContent = error.message;
-    } finally {
-        setSaving(false);
+    async function loadStats() {
+        const box = $("#stats");
+        box.setAttribute("aria-busy", "true");
+        try {
+            const stats = await api.getStats();
+            for (const node of $$("[data-stat]")) node.textContent = String(stats[node.dataset.stat] ?? 0);
+        } catch (error) {
+            notifyError(error);
+        } finally {
+            box.setAttribute("aria-busy", "false");
+        }
     }
-});
 
-// ===== Sidebar drawer (mobile) =====
-const sidebar = $("sidebar");
-const overlay = $("overlay");
-const sidebarToggle = $("sidebar-toggle");
+    async function loadProfile() {
+        const cached = session.getUser();
+        const paintName = (name) => {
+            $("#profile-name").textContent = name;
+            $("#welcome-text").textContent = `Welcome back, ${name.split(" ")[0]}.`;
+            for (const id of ["topbar-avatar", "profile-avatar"]) $(`#${id}`).textContent = initials(name);
+        };
+        if (cached?.fullName) paintName(cached.fullName); // instant, before the server answers
 
-function setSidebar(open) {
-    sidebar.classList.toggle("open", open);
-    overlay.classList.toggle("open", open);
-    sidebarToggle.setAttribute("aria-expanded", String(open));
-}
-
-sidebarToggle.addEventListener("click", () => setSidebar(!sidebar.classList.contains("open")));
-overlay.addEventListener("click", () => setSidebar(false));
-document.addEventListener("keydown", (event) => {
-    if (event.key === "Escape" && sidebar.classList.contains("open")) {
-        setSidebar(false);
-        sidebarToggle.focus();
+        try {
+            const profile = await api.getProfile();
+            if (!profile) return;
+            paintName(profile.name);
+            $("#profile-bio").textContent = profile.bio || "Add a short bio so people know what you build.";
+            $("#profile-skills").innerHTML = profile.skills.map((skill) => `<li>${esc(skill)}</li>`).join("");
+        } catch (error) {
+            notifyError(error);
+        }
     }
-});
 
-// ===== Placeholder actions =====
-$("notify-btn").addEventListener("click", () => toast("No new notifications."));
-$("edit-profile").addEventListener("click", () => toast("Profile editing is coming soon."));
-sidebar.addEventListener("click", (event) => {
-    const link = event.target.closest('.side-link[href="#"]');
-    if (link) {
-        event.preventDefault();
-        toast(`${link.title} is coming soon.`);
+    async function loadLatest() {
+        overviewGrid.setAttribute("aria-busy", "true");
+        if (!overviewGrid.children.length) overviewGrid.innerHTML = render.skeletonCards(3);
+        try {
+            const { items } = await api.getMyProjects({ sort: "latest", limit: 3 });
+            remember(items);
+            overviewGrid.innerHTML = items.length
+                ? items.map(render.projectCard).join("")
+                : render.emptyState({ title: "No projects yet", text: "Add your first project and it will show up here.", actionLabel: "Add Project", action: "add-project" });
+        } catch (error) {
+            overviewGrid.innerHTML = render.errorState(error.message);
+        } finally {
+            overviewGrid.setAttribute("aria-busy", "false");
+        }
     }
-    setSidebar(false);
-});
 
-// ===== Profile (placeholder text in the HTML stays if the request fails) =====
-async function loadProfile() {
-    try {
-        const profile = await api.getProfile();
-        if (!profile) return;
-        const letters = initials(profile.name);
-        $("profile-name").textContent = profile.name;
-        $("profile-bio").textContent = profile.bio;
-        $("profile-skills").innerHTML = profile.skills.map((skill) => `<li>${esc(skill)}</li>`).join("");
-        $("stat-followers").textContent = profile.followers;
-        $("stat-following").textContent = profile.following;
-        $("profile-avatar").textContent = letters;
-        $("topbar-avatar").textContent = letters;
-        $("topbar-avatar").setAttribute("aria-label", profile.name);
-    } catch (error) {
-        // Keep the placeholder profile; the projects area shows its own error state
+    // Reload everything that depends on the projects (after create, edit, delete)
+    function refreshAll() {
+        loadStats();
+        loadLatest();
+        for (const [name, list] of Object.entries(lists)) {
+            list.markStale();
+            if (currentView === name) list.reload();
+        }
     }
-}
 
-loadProfile();
-loadProjects();
+    // ===== Views (hash routing) =====
+    let currentView = "overview";
+
+    function showView(name, { focus = true } = {}) {
+        if (!VIEWS.includes(name)) name = "overview";
+        currentView = name;
+        for (const section of $$(".view")) section.hidden = section.dataset.view !== name;
+        for (const link of $$(".side-link[data-view]")) {
+            const active = link.dataset.view === name;
+            link.classList.toggle("active", active);
+            if (active) link.setAttribute("aria-current", "page"); else link.removeAttribute("aria-current");
+        }
+        lists[name]?.ensureLoaded();
+        closeDrawer();
+        if (focus) $(`.view[data-view="${name}"] h1`)?.focus({ preventScroll: true });
+        window.scrollTo({ top: 0 });
+    }
+
+    const viewFromHash = () => location.hash.replace("#", "");
+    window.addEventListener("hashchange", () => showView(viewFromHash()));
+
+    // ===== Sidebar drawer (mobile) =====
+    const sidebar = $("#sidebar");
+    const overlay = $("#overlay");
+    const toggle = $("#sidebar-toggle");
+    function setDrawer(open) {
+        sidebar.classList.toggle("open", open);
+        overlay.classList.toggle("open", open);
+        toggle.setAttribute("aria-expanded", String(open));
+    }
+    const closeDrawer = () => setDrawer(false);
+    toggle.addEventListener("click", () => setDrawer(!sidebar.classList.contains("open")));
+    overlay.addEventListener("click", closeDrawer);
+    document.addEventListener("keydown", (event) => { if (event.key === "Escape") closeDrawer(); });
+
+    // ===== Global search: jumps to Explore =====
+    const globalSearch = $("#global-search");
+    globalSearch.addEventListener("keydown", (event) => {
+        if (event.key !== "Enter") return;
+        lists.explore.setSearch(globalSearch.value);
+        lists.explore.markStale();
+        if (viewFromHash() === "explore") showView("explore"); else location.hash = "#explore";
+        lists.explore.reload();
+        globalSearch.value = "";
+    });
+
+    $("#notify-btn").addEventListener("click", () => ui.toast.info("You're all caught up", "No new notifications."));
+    $("#edit-profile").addEventListener("click", () => ui.toast.info("Coming soon", "Profile editing arrives in the next update."));
+
+    // ===== Project actions =====
+    const cardsFor = (id) => $$(`[data-project-id="${CSS.escape(id)}"]`);
+
+    function openCreate() {
+        ui.projectForm.open({ onSaved: () => { lists["my-projects"].setSearch(""); refreshAll(); } });
+    }
+
+    function openEdit(id) {
+        const project = registry.get(id);
+        if (!project || !project.isOwner) { ui.toast.error("Not allowed", "You can only edit your own projects."); return; }
+        ui.projectForm.open({ project, onSaved: (updated) => { registry.set(updated.id, updated); refreshAll(); } });
+    }
+
+    async function removeProject(id, card) {
+        const project = registry.get(id);
+        const ok = await ui.confirm({
+            title: "Delete this project?",
+            message: `“${project?.title ?? "This project"}” will be permanently deleted. This can't be undone.`,
+            confirmText: "Delete project"
+        });
+        if (!ok) return;
+
+        cardsFor(id).forEach((node) => node.classList.add("is-busy"));
+        try {
+            await api.deleteProject(id);
+            registry.delete(id);
+            ui.toast.success("Project deleted", project ? `“${project.title}” was removed.` : "The project was removed.");
+            refreshAll();
+        } catch (error) {
+            cardsFor(id).forEach((node) => node.classList.remove("is-busy"));
+            notifyError(error);
+            if (error.status === 404 || error.status === 403) refreshAll();
+        }
+    }
+
+    async function toggleLike(button) {
+        const id = button.dataset.id;
+        const liked = button.getAttribute("aria-pressed") !== "true";
+        const previous = registry.get(id);
+        const paint = (isLiked, count) => cardsFor(id).forEach((node) => {
+            const like = $(".like", node);
+            like.setAttribute("aria-pressed", String(isLiked));
+            $("span", like).textContent = String(count);
+        });
+        const current = Number($("span", button).textContent) || 0;
+        paint(liked, Math.max(current + (liked ? 1 : -1), 0)); // optimistic
+
+        try {
+            const result = await api.setLike(id, liked);
+            paint(result.likedByMe, result.likes);
+            if (previous) registry.set(id, { ...previous, likes: result.likes, likedByMe: result.likedByMe });
+            loadStats();
+        } catch (error) {
+            paint(!liked, current); // put it back
+            notifyError(error);
+        }
+    }
+
+    async function toggleFollow(button) {
+        const authorId = button.dataset.author;
+        const follow = button.getAttribute("aria-pressed") !== "true";
+        const buttons = $$(`[data-action="follow"][data-author="${CSS.escape(authorId)}"]`);
+        const paint = (value) => buttons.forEach((node) => {
+            node.setAttribute("aria-pressed", String(value));
+            node.innerHTML = render.followContent(value);
+        });
+        buttons.forEach((node) => { node.disabled = true; });
+        paint(follow);
+
+        try {
+            await api.setFollow(authorId, follow);
+            for (const project of registry.values()) if (project.author?.id === authorId) project.authorFollowed = follow;
+            ui.toast.success(follow ? "Following" : "Unfollowed", follow ? "You'll see their work in your network." : "You no longer follow this developer.");
+            loadStats();
+        } catch (error) {
+            paint(!follow);
+            notifyError(error);
+        } finally {
+            buttons.forEach((node) => { node.disabled = false; });
+        }
+    }
+
+    document.addEventListener("click", (event) => {
+        const target = event.target.closest("[data-action]");
+        if (!target || target.dataset.action === "logout") return;
+        const { action } = target.dataset;
+
+        if (action === "add-project") openCreate();
+        else if (action === "edit") openEdit(target.dataset.id);
+        else if (action === "delete") removeProject(target.dataset.id, target.closest(".project-card"));
+        else if (action === "like") toggleLike(target);
+        else if (action === "follow") toggleFollow(target);
+        else if (action === "clear") listOf(target)?.clearFilters();
+        else if (action === "retry") {
+            const list = listOf(target);
+            if (list) list.retry(); else loadLatest();
+        }
+    });
+
+    // ===== Start =====
+    if (session.isLoggedIn()) {
+        showView(viewFromHash(), { focus: false });
+        loadProfile();
+        loadStats();
+        loadLatest();
+    }
+})();
