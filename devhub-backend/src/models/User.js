@@ -50,7 +50,11 @@ const userSchema = new mongoose.Schema(
         profileImage: urlField("Profile image link"),
         // Ids of the users who follow this user, and of the users this user follows
         followers: [{ type: mongoose.Schema.Types.ObjectId, ref: "User" }],
-        following: [{ type: mongoose.Schema.Types.ObjectId, ref: "User" }]
+        following: [{ type: mongoose.Schema.Types.ObjectId, ref: "User" }],
+        // Ids of the projects this user bookmarked
+        saved: [{ type: mongoose.Schema.Types.ObjectId, ref: "Project" }],
+        // When the user's last browser tab disconnected (shown as "Last seen" in messages)
+        lastSeenAt: { type: Date, default: null }
     },
     { timestamps: true, toJSON: jsonOptions }
 );

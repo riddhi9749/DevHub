@@ -11,6 +11,12 @@
         external: '<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>',
         userPlus: '<circle cx="9" cy="8" r="3.500"/><path d="M2.500 20a6.500 6.500 0 0 1 13 0M19 8v6M16 11h6"/>',
         userCheck: '<circle cx="9" cy="8" r="3.500"/><path d="M2.500 20a6.500 6.500 0 0 1 13 0M16 11l2 2 4-4"/>',
+        bookmark: '<path d="M6 3h12v18l-6-4-6 4z"/>',
+        linkedin: '<path d="M4 9h4v11H4zM6 4a2 2 0 1 1 0 4 2 2 0 0 1 0-4zM10 9h4v1.600c.7-1.200 2-1.900 3.600-1.900 3 0 3.400 2 3.400 4.400V20h-4v-5.600c0-1.200 0-2.400-1.500-2.400S14 13.100 14 14.300V20h-4z"/>',
+        bell: '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 8 3 8H3s3-1 3-8M10 20a2 2 0 0 0 4 0"/>',
+        send: '<path d="m22 2-7 20-4-9-9-4zM22 2 11 13"/>',
+        chat: '<path d="M21 12a8 8 0 0 1-11.500 7.200L4 20l1-4.500A8 8 0 1 1 21 12z"/>',
+        back: '<path d="m15 18-6-6 6-6"/>',
         folder: '<path d="M3 6a2 2 0 0 1 2-2h4l2 3h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
         search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.500-3.500"/>',
         alert: '<circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16.500v.01"/>'
@@ -23,6 +29,14 @@
         for (const char of String(text)) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
         return COVERS[hash % COVERS.length];
     };
+
+    // Profile picture if there is a safe link to one, otherwise the person's initials
+    function avatar(name, url, size = "") {
+        const cls = `user-avatar ${size}`.trim();
+        return url
+            ? `<span class="${cls}"><img src="${esc(url)}" alt="" referrerpolicy="no-referrer" loading="lazy"></span>`
+            : `<span class="${cls}" aria-hidden="true">${esc(initials(name))}</span>`;
+    }
 
     const followContent = (followed) => `${svg(followed ? ICONS.userCheck : ICONS.userPlus)}${followed ? "Following" : "Follow"}`;
 
@@ -38,28 +52,35 @@
             p.demo ? `<a class="icon-action" href="${esc(p.demo)}" target="_blank" rel="noopener noreferrer" aria-label="Live demo of ${esc(p.title)}" title="Live demo">${svg(ICONS.external)}</a>` : ""
         ].join("");
 
-        // Owners get Edit and Delete; everyone else gets Follow for the author
+        // Owners get Edit and Delete in the footer; other people's projects get a Follow button next to the author
         const manage = p.isOwner
             ? `<div class="card-manage"><button type="button" class="icon-action" data-action="edit" data-id="${id}" aria-label="Edit ${esc(p.title)}" title="Edit">${svg(ICONS.edit)}</button><button type="button" class="icon-action danger" data-action="delete" data-id="${id}" aria-label="Delete ${esc(p.title)}" title="Delete">${svg(ICONS.trash)}</button></div>`
-            : p.author
-                ? `<button type="button" class="follow-btn" data-action="follow" data-author="${esc(p.author.id)}" aria-pressed="${p.authorFollowed}">${followContent(p.authorFollowed)}</button>`
-                : "";
+            : "";
 
-        const byline = !p.isOwner && p.author?.name ? `<span>by ${esc(p.author.name)}</span>` : "";
+        const follow = p.author && !p.isOwner
+            ? `<button type="button" class="follow-btn" data-action="follow" data-author="${esc(p.author.id)}" aria-pressed="${p.authorFollowed}">${followContent(p.authorFollowed)}</button>`
+            : "";
+
+        const authorName = p.isOwner ? "You" : p.author?.name || "Unknown developer";
+        const owner = p.author
+            ? `<div class="card-author"><a class="author-link" href="profile.html?id=${esc(p.author.id)}" aria-label="View ${esc(authorName)}'s profile">${avatar(p.author.name, p.author.avatar, "tiny")}<span>${esc(authorName)}</span></a>${follow}</div>`
+            : "";
         const date = formatDate(p.date);
 
         return `<article class="project-card panel" data-project-id="${id}" data-author="${esc(p.author?.id ?? "")}">
             ${media}
             <div class="card-body">
+                ${owner}
                 <div class="card-head">
                     <h3>${esc(p.title)}</h3>
                     <span class="badge ${esc(p.difficulty.toLowerCase())}">${esc(p.difficulty)}</span>
                 </div>
                 <p class="card-desc">${esc(p.description)}</p>
                 <ul class="tags" aria-label="Technologies">${p.tech.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>
-                <div class="card-meta">${[byline, date ? `<time datetime="${esc(p.date)}">${esc(date)}</time>` : ""].filter(Boolean).join('<span aria-hidden="true">·</span>')}</div>
+                <div class="card-meta">${date ? `<time datetime="${esc(p.date)}">${esc(date)}</time>` : ""}</div>
                 <div class="card-footer">
                     <button type="button" class="like" data-action="like" data-id="${id}" aria-pressed="${p.likedByMe}" aria-label="Like ${esc(p.title)}">${svg(ICONS.heart)}<span>${p.likes}</span></button>
+                    <button type="button" class="save-btn" data-action="save" data-id="${id}" aria-pressed="${p.saved}" aria-label="${p.saved ? "Remove" : "Save"} ${esc(p.title)}" title="${p.saved ? "Remove from saved" : "Save"}">${svg(ICONS.bookmark)}</button>
                     <div class="card-links">${links}</div>
                     ${manage}
                 </div>
@@ -92,7 +113,7 @@
 
     // ===== Search, filters and sort (shared by My Projects and Explore) =====
     function listShell(scope) {
-        const label = scope === "mine" ? "your projects" : "all projects";
+        const label = scope === "mine" ? "your projects" : scope === "saved" ? "saved projects" : "all projects";
         return `<div class="toolbar" role="search" aria-label="Filter ${label}">
             <label class="tool-search">${svg(ICONS.search)}
                 <input class="f-search" type="search" placeholder="Search title, description or technology" aria-label="Search ${label}" autocomplete="off" maxlength="100">
@@ -135,5 +156,5 @@
         return `<button type="button" class="page-btn" data-page="${meta.page - 1}" aria-label="Previous page"${meta.hasPrev ? "" : " disabled"}>Previous</button>${buttons}<button type="button" class="page-btn" data-page="${meta.page + 1}" aria-label="Next page"${meta.hasNext ? "" : " disabled"}>Next</button>`;
     }
 
-    ui.render = { ICONS, svg, followContent, projectCard, skeletonCards, emptyState, errorState, listShell, techOptions, pagination };
+    ui.render = { ICONS, svg, avatar, followContent, projectCard, skeletonCards, emptyState, errorState, listShell, techOptions, pagination };
 })();

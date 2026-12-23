@@ -4,6 +4,7 @@ const cors = require("cors");
 const cookieParser = require("cookie-parser");
 
 const routes = require("./routes");
+const { corsOptions } = require("./config/cors");
 const { notFound, errorHandler } = require("./middleware/errors");
 const { UPLOAD_ROOT } = require("./utils/imageUpload");
 
@@ -11,10 +12,7 @@ const app = express();
 
 app.disable("x-powered-by");
 
-// Only these frontend addresses may call the API from a browser.
-// An empty CLIENT_ORIGIN means "allow everything", which is fine while developing.
-const origins = (process.env.CLIENT_ORIGIN || "").split(",").map((o) => o.trim()).filter(Boolean);
-app.use(cors({ origin: origins.length ? origins : true, credentials: true }));
+app.use(cors(corsOptions));
 
 app.use(express.json({ limit: "100kb" }));
 app.use(cookieParser());

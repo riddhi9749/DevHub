@@ -1,8 +1,11 @@
 // Database logic for projects. Controllers call these functions; nothing here touches req or res.
 const mongoose = require("mongoose");
 const Project = require("../models/Project");
+const User = require("../models/User");
 const HttpError = require("../utils/HttpError");
 const { saveProjectImage, deleteProjectImage } = require("../utils/imageUpload");
+const Notification = require("../models/Notification");
+const { notify } = require("./notifications.service");
 
 const { DIFFICULTIES } = Project;
 const AUTHOR_FIELDS = "fullName profileImage";
@@ -46,6 +49,7 @@ function present(project, viewer) {
         ...project.toJSON(),
         likes: project.likes.length,
         likedByMe: viewer ? project.likes.some((userId) => userId.equals(viewer._id)) : false,
+        savedByMe: viewer ? (viewer.saved || []).some((projectId) => projectId.equals(project._id)) : false,
         isOwner: viewer && authorId ? authorId.equals(viewer._id) : false,
         authorFollowed: viewer && authorId ? viewer.following.some((userId) => userId.equals(authorId)) : false
     };
@@ -60,8 +64,10 @@ function assertOwner(project, user) {
 
 // Explore (everyone's projects) and My Projects (mineOnly) share this one query.
 // Filtering, sorting and paging all happen in MongoDB.
-async function listProjects(query, viewer, { mineOnly = false } = {}) {
+async function listProjects(query, viewer, { mineOnly = false, savedOnly = false } = {}) {
     const match = {};
+
+    if (savedOnly) match._id = { $in: viewer.saved || [] };
 
     if (mineOnly) {
         match.author = viewer._id;
@@ -183,18 +189,38 @@ async function deleteProject(id, user) {
     assertOwner(project, user);
 
     await project.deleteOne();
+    await User.updateMany({ saved: project._id }, { $pull: { saved: project._id } }); // drop everyone's bookmark
+    await Notification.deleteMany({ project: project._id });
     await deleteProjectImage(project.thumbnail);
 }
 
 // $addToSet / $pull are atomic and make liking twice harmless
 async function setLike(id, liked, user) {
     const update = liked ? { $addToSet: { likes: user._id } } : { $pull: { likes: user._id } };
-    const project = await Project.findByIdAndUpdate(id, update, { returnDocument: "after" });
+    const project = await Project.findByIdAndUpdate(id, update, { returnDocument: "before" });
     if (!project) throw new HttpError(404, "Project not found.");
-    return { likes: project.likes.length, likedByMe: liked };
+
+    const hadLike = project.likes.some((userId) => userId.equals(user._id));
+    const likes = project.likes.length + (liked && !hadLike ? 1 : 0) - (!liked && hadLike ? 1 : 0);
+    if (liked && !hadLike) await notify({ recipient: project.author, actor: user._id, type: "like", project: project._id });
+
+    return { likes, likedByMe: liked };
+}
+
+// Bookmarks live on the user. $addToSet / $pull make saving twice (or removing twice) harmless.
+async function setSaved(id, saved, user) {
+    const project = saved ? await Project.findById(id).select("author") : null;
+    if (saved && !project) throw new HttpError(404, "Project not found.");
+
+    const alreadySaved = (user.saved || []).some((projectId) => projectId.equals(id));
+    await User.updateOne({ _id: user._id }, saved ? { $addToSet: { saved: id } } : { $pull: { saved: id } });
+    if (saved && !alreadySaved) await notify({ recipient: project.author, actor: user._id, type: "save", project: project._id });
+
+    return { saved };
 }
 
 module.exports = {
+    setSaved,
     listProjects,
     listTechnologies,
     getProject,

@@ -21,6 +21,8 @@ router.post("/", authenticate, uploadThumbnail, controller.create);
 router.put("/:id", authenticate, uploadThumbnail, controller.update);
 router.patch("/:id", authenticate, uploadThumbnail, controller.update);
 router.delete("/:id", authenticate, controller.remove);
+router.post("/:id/save", authenticate, controller.save);
+router.delete("/:id/save", authenticate, controller.unsave);
 router.post("/:id/like", authenticate, controller.like);
 router.delete("/:id/like", authenticate, controller.unlike);
 

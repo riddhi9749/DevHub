@@ -6,7 +6,7 @@
     const render = ui.render;
 
     const PAGE_SIZE = 9;
-    const VIEWS = ["overview", "my-projects", "explore"];
+    const VIEWS = ["overview", "my-projects", "explore", "saved"];
     const $ = (selector, root = document) => root.querySelector(selector);
     const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 
@@ -29,7 +29,7 @@
         let lastMeta = null;
 
         const hasFilters = () => Boolean(state.search || state.technology || state.difficulty || state.sort !== "latest");
-        const fetcher = () => (scope === "mine" ? api.getMyProjects : api.getProjects);
+        const fetcher = () => (scope === "mine" ? api.getMyProjects : scope === "saved" ? api.getSavedProjects : api.getProjects);
 
         function syncControls() {
             els.search.value = state.search;
@@ -99,6 +99,8 @@
                 els.text.textContent = filtered ? "No projects found" : "";
                 els.grid.innerHTML = filtered
                     ? render.emptyState({ title: "No projects match your filters", text: "Try a different search, or clear the filters to see everything.", actionLabel: "Clear filters", action: "clear" })
+                    : scope === "saved"
+                        ? render.emptyState({ title: "No saved projects yet", text: "Tap the bookmark on any project to keep it here for later.", actionLabel: "Explore projects", action: "go-explore" })
                     : scope === "mine"
                         ? render.emptyState({ title: "You haven't added any projects yet", text: "Share your first project to start building your portfolio.", actionLabel: "Add your first project", action: "add-project" })
                         : render.emptyState({ title: "No projects to explore yet", text: "Be the first to share a project with the community." , actionLabel: "Add a project", action: "add-project" });
@@ -149,7 +151,8 @@
 
     const lists = {
         "my-projects": createList($('[data-scope="mine"]'), "mine"),
-        explore: createList($('[data-scope="explore"]'), "explore")
+        explore: createList($('[data-scope="explore"]'), "explore"),
+        saved: createList($('[data-scope="saved"]'), "saved")
     };
     const listOf = (element) => Object.values(lists).find((list) => list.root.contains(element));
 
@@ -237,18 +240,8 @@
     window.addEventListener("hashchange", () => showView(viewFromHash()));
 
     // ===== Sidebar drawer (mobile) =====
-    const sidebar = $("#sidebar");
-    const overlay = $("#overlay");
-    const toggle = $("#sidebar-toggle");
-    function setDrawer(open) {
-        sidebar.classList.toggle("open", open);
-        overlay.classList.toggle("open", open);
-        toggle.setAttribute("aria-expanded", String(open));
-    }
-    const closeDrawer = () => setDrawer(false);
-    toggle.addEventListener("click", () => setDrawer(!sidebar.classList.contains("open")));
-    overlay.addEventListener("click", closeDrawer);
-    document.addEventListener("keydown", (event) => { if (event.key === "Escape") closeDrawer(); });
+    const drawer = ui.layout.initDrawer();
+    const closeDrawer = drawer.close;
 
     // ===== Global search: jumps to Explore =====
     const globalSearch = $("#global-search");
@@ -261,101 +254,27 @@
         globalSearch.value = "";
     });
 
-    $("#notify-btn").addEventListener("click", () => ui.toast.info("You're all caught up", "No new notifications."));
-    $("#edit-profile").addEventListener("click", () => ui.toast.info("Coming soon", "Profile editing arrives in the next update."));
 
-    // ===== Project actions =====
-    const cardsFor = (id) => $$(`[data-project-id="${CSS.escape(id)}"]`);
-
-    function openCreate() {
-        ui.projectForm.open({ onSaved: () => { lists["my-projects"].setSearch(""); refreshAll(); } });
-    }
-
-    function openEdit(id) {
-        const project = registry.get(id);
-        if (!project || !project.isOwner) { ui.toast.error("Not allowed", "You can only edit your own projects."); return; }
-        ui.projectForm.open({ project, onSaved: (updated) => { registry.set(updated.id, updated); refreshAll(); } });
-    }
-
-    async function removeProject(id, card) {
-        const project = registry.get(id);
-        const ok = await ui.confirm({
-            title: "Delete this project?",
-            message: `“${project?.title ?? "This project"}” will be permanently deleted. This can't be undone.`,
-            confirmText: "Delete project"
-        });
-        if (!ok) return;
-
-        cardsFor(id).forEach((node) => node.classList.add("is-busy"));
-        try {
-            await api.deleteProject(id);
-            registry.delete(id);
-            ui.toast.success("Project deleted", project ? `“${project.title}” was removed.` : "The project was removed.");
-            refreshAll();
-        } catch (error) {
-            cardsFor(id).forEach((node) => node.classList.remove("is-busy"));
-            notifyError(error);
-            if (error.status === 404 || error.status === 403) refreshAll();
+    // ===== Project actions (like, save, follow, add, edit, delete) =====
+    ui.actions.init({
+        registry,
+        onChange(change) {
+            if (change.type === "create") lists["my-projects"].setSearch("");
+            if (["create", "edit", "delete"].includes(change.type)) refreshAll();
+            else if (change.type === "like" || change.type === "follow") loadStats();
+            else if (change.type === "save") {
+                lists.saved.markStale();
+                if (currentView === "saved") lists.saved.reload();
+            }
         }
-    }
-
-    async function toggleLike(button) {
-        const id = button.dataset.id;
-        const liked = button.getAttribute("aria-pressed") !== "true";
-        const previous = registry.get(id);
-        const paint = (isLiked, count) => cardsFor(id).forEach((node) => {
-            const like = $(".like", node);
-            like.setAttribute("aria-pressed", String(isLiked));
-            $("span", like).textContent = String(count);
-        });
-        const current = Number($("span", button).textContent) || 0;
-        paint(liked, Math.max(current + (liked ? 1 : -1), 0)); // optimistic
-
-        try {
-            const result = await api.setLike(id, liked);
-            paint(result.likedByMe, result.likes);
-            if (previous) registry.set(id, { ...previous, likes: result.likes, likedByMe: result.likedByMe });
-            loadStats();
-        } catch (error) {
-            paint(!liked, current); // put it back
-            notifyError(error);
-        }
-    }
-
-    async function toggleFollow(button) {
-        const authorId = button.dataset.author;
-        const follow = button.getAttribute("aria-pressed") !== "true";
-        const buttons = $$(`[data-action="follow"][data-author="${CSS.escape(authorId)}"]`);
-        const paint = (value) => buttons.forEach((node) => {
-            node.setAttribute("aria-pressed", String(value));
-            node.innerHTML = render.followContent(value);
-        });
-        buttons.forEach((node) => { node.disabled = true; });
-        paint(follow);
-
-        try {
-            await api.setFollow(authorId, follow);
-            for (const project of registry.values()) if (project.author?.id === authorId) project.authorFollowed = follow;
-            ui.toast.success(follow ? "Following" : "Unfollowed", follow ? "You'll see their work in your network." : "You no longer follow this developer.");
-            loadStats();
-        } catch (error) {
-            paint(!follow);
-            notifyError(error);
-        } finally {
-            buttons.forEach((node) => { node.disabled = false; });
-        }
-    }
+    });
 
     document.addEventListener("click", (event) => {
         const target = event.target.closest("[data-action]");
-        if (!target || target.dataset.action === "logout") return;
+        if (!target) return;
         const { action } = target.dataset;
 
-        if (action === "add-project") openCreate();
-        else if (action === "edit") openEdit(target.dataset.id);
-        else if (action === "delete") removeProject(target.dataset.id, target.closest(".project-card"));
-        else if (action === "like") toggleLike(target);
-        else if (action === "follow") toggleFollow(target);
+        if (action === "go-explore") location.hash = "#explore";
         else if (action === "clear") listOf(target)?.clearFilters();
         else if (action === "retry") {
             const list = listOf(target);
@@ -365,6 +284,7 @@
 
     // ===== Start =====
     if (session.isLoggedIn()) {
+        ui.realtime.connect(); // live notifications for the bell
         showView(viewFromHash(), { focus: false });
         loadProfile();
         loadStats();

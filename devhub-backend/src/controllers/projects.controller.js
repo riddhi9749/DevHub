@@ -41,4 +41,12 @@ async function unlike(req, res) {
     res.json(await service.setLike(req.params.id, false, req.user));
 }
 
-module.exports = { list, mine, technologies, getOne, create, update, remove, like, unlike };
+async function save(req, res) {
+    res.json(await service.setSaved(req.params.id, true, req.user));
+}
+
+async function unsave(req, res) {
+    res.json(await service.setSaved(req.params.id, false, req.user));
+}
+
+module.exports = { save, unsave, list, mine, technologies, getOne, create, update, remove, like, unlike };

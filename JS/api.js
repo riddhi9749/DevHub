@@ -73,6 +73,15 @@
                 throw new ApiError("Your browser is blocking storage, so the login cannot be kept. Allow site data and try again.");
             }
         },
+        // Keep the stored display name in step with a profile edit
+        updateUser(fields) {
+            for (const store of stores()) {
+                try {
+                    const current = JSON.parse(store.getItem(USER_KEY) || "null");
+                    if (current) store.setItem(USER_KEY, JSON.stringify({ ...current, ...fields }));
+                } catch (e) { /* ignore */ }
+            }
+        },
         clear() {
             for (const store of stores()) {
                 try { store.removeItem(TOKEN_KEY); store.removeItem(USER_KEY); } catch (e) { /* ignore */ }
@@ -111,13 +120,14 @@
             difficulty: raw.difficulty,
             likes: Number(raw.likes ?? raw.likesCount) || 0,
             likedByMe: Boolean(raw.likedByMe),
+            saved: Boolean(raw.savedByMe),
             date: String(raw.createdAt ?? ""),
             github: safeLink(raw.githubUrl),
             demo: safeLink(raw.liveDemo),
             thumbnail: imageUrl(raw.thumbnail),
             isOwner: Boolean(raw.isOwner),
             authorFollowed: Boolean(raw.authorFollowed),
-            author: author ? { id: String(author.id ?? author._id ?? ""), name: String(author.fullName ?? "") } : null
+            author: author ? { id: String(author.id ?? author._id ?? ""), name: String(author.fullName ?? ""), avatar: safeLink(author.profileImage) } : null
         };
     }
 
@@ -133,13 +143,76 @@
         };
     }
 
+    // Used for the logged-in user (/users/me) and for public profiles (/users/:id)
     function normalizeProfile(raw) {
         if (!raw || typeof raw !== "object" || typeof raw.fullName !== "string") return null;
         return {
             id: String(raw.id ?? ""),
             name: raw.fullName,
             bio: String(raw.bio ?? ""),
-            skills: Array.isArray(raw.skills) ? raw.skills.filter((s) => typeof s === "string") : []
+            skills: Array.isArray(raw.skills) ? raw.skills.filter((s) => typeof s === "string") : [],
+            github: safeLink(raw.github),
+            linkedin: safeLink(raw.linkedin),
+            avatar: safeLink(raw.profileImage),
+            joined: String(raw.createdAt ?? ""),
+            totalProjects: Number(raw.totalProjects) || 0,
+            totalLikes: Number(raw.totalLikes) || 0,
+            followers: Number(raw.followersCount) || 0,
+            following: Number(raw.followingCount) || 0,
+            isOwner: Boolean(raw.isOwner),
+            isFollowing: Boolean(raw.isFollowing)
+        };
+    }
+
+    // ===== Messages and notifications =====
+    function normalizePerson(raw) {
+        if (!raw || typeof raw !== "object") return null;
+        return {
+            id: String(raw.id ?? ""),
+            name: String(raw.fullName ?? "Unknown developer"),
+            avatar: safeLink(raw.profileImage),
+            online: Boolean(raw.online),
+            lastSeenAt: raw.lastSeenAt ? String(raw.lastSeenAt) : ""
+        };
+    }
+
+    function normalizeMessage(raw) {
+        if (!raw || typeof raw.id !== "string" || typeof raw.text !== "string") return null;
+        return {
+            id: raw.id,
+            conversationId: String(raw.conversationId ?? ""),
+            senderId: String(raw.senderId ?? ""),
+            text: raw.text,
+            createdAt: String(raw.createdAt ?? ""),
+            read: Boolean(raw.read)
+        };
+    }
+
+    function normalizeConversation(raw) {
+        const participant = normalizePerson(raw?.participant);
+        if (!raw || typeof raw.id !== "string" || !participant) return null;
+        const last = raw.lastMessage && typeof raw.lastMessage.text === "string" ? raw.lastMessage : null;
+        return {
+            id: raw.id,
+            participant,
+            lastMessage: last ? { text: last.text, senderId: String(last.senderId ?? ""), createdAt: String(last.createdAt ?? "") } : null,
+            unread: Number(raw.unreadCount) || 0,
+            updatedAt: String(raw.updatedAt ?? "")
+        };
+    }
+
+    function normalizeNotification(raw) {
+        if (!raw || typeof raw.id !== "string" || !["follow", "like", "save", "message"].includes(raw.type)) return null;
+        const actor = raw.actor && typeof raw.actor === "object" ? raw.actor : null;
+        return {
+            id: raw.id,
+            type: raw.type,
+            actor: actor ? { id: String(actor.id ?? ""), name: String(actor.fullName ?? "Someone"), avatar: safeLink(actor.profileImage) } : { id: "", name: "Someone", avatar: "" },
+            project: raw.project && typeof raw.project.title === "string" ? { id: String(raw.project.id ?? ""), title: raw.project.title } : null,
+            conversationId: raw.conversationId ? String(raw.conversationId) : "",
+            count: Number(raw.count) || 1,
+            read: Boolean(raw.read),
+            createdAt: String(raw.createdAt ?? "")
         };
     }
 
@@ -249,6 +322,68 @@
         async getProfile(options = {}) {
             return normalizeProfile(unwrap(await request("/users/me", options)));
         },
+        async getUser(id, options = {}) {
+            const profile = normalizeProfile(unwrap(await request(`/users/${enc(id)}`, options)));
+            if (!profile) throw new ApiError("The server sent an unexpected response.");
+            return profile;
+        },
+        // input: { fullName, bio, skills: [string], github, linkedin, profileImage }
+        async updateProfile(input) {
+            const profile = normalizeProfile(unwrap(await request("/users/me", { method: "PUT", json: input })));
+            if (!profile) throw new ApiError("The server sent an unexpected response.");
+            session.updateUser({ fullName: profile.name });
+            return profile;
+        },
+        async getSavedProjects(query, options = {}) {
+            return listOf(await request("/users/me/saved", { query, ...options }));
+        },
+        async setSaved(id, saved) {
+            const result = await request(`/projects/${enc(id)}/save`, { method: saved ? "POST" : "DELETE" });
+            return { saved: result?.saved ?? saved };
+        },
+        parseNotification: normalizeNotification, // for notifications pushed over the socket
+        parseMessage: normalizeMessage,
+
+        // ----- Messages -----
+        async startConversation(userId) {
+            const conversation = normalizeConversation(unwrap(await request("/messages/conversation", { method: "POST", json: { userId } })));
+            if (!conversation) throw new ApiError("The server sent an unexpected response.");
+            return conversation;
+        },
+        async getConversations(options = {}) {
+            const body = await request("/messages/conversations", options);
+            return (Array.isArray(body?.data) ? body.data : []).map(normalizeConversation).filter(Boolean);
+        },
+        // Returns messages oldest -> newest. Pass { before: oldestMessageId } to load older ones.
+        async getMessages(conversationId, { before, limit } = {}, options = {}) {
+            const body = await request(`/messages/${enc(conversationId)}`, { query: { before, limit }, ...options });
+            return { items: (Array.isArray(body?.data) ? body.data : []).map(normalizeMessage).filter(Boolean), hasMore: Boolean(body?.meta?.hasMore) };
+        },
+        async sendMessage(conversationId, text) {
+            const message = normalizeMessage(unwrap(await request(`/messages/${enc(conversationId)}`, { method: "POST", json: { text } })));
+            if (!message) throw new ApiError("The server sent an unexpected response.");
+            return message;
+        },
+        async markConversationRead(conversationId) {
+            await request(`/messages/${enc(conversationId)}/read`, { method: "PATCH" });
+        },
+
+        // ----- Notifications -----
+        async getNotifications({ limit = 20, unread = false } = {}, options = {}) {
+            const body = await request("/notifications", { query: { limit, unread: unread ? "true" : "" }, ...options });
+            return {
+                items: (Array.isArray(body?.data) ? body.data : []).map(normalizeNotification).filter(Boolean),
+                unreadCount: Number(body?.meta?.unreadCount) || 0
+            };
+        },
+        async markNotificationRead(id) {
+            const result = await request(`/notifications/${enc(id)}/read`, { method: "PATCH" });
+            return { unreadCount: Number(result?.unreadCount) || 0 };
+        },
+        async markAllNotificationsRead() {
+            await request("/notifications/read-all", { method: "PATCH" });
+        },
+
         async getStats(options = {}) {
             const data = unwrap(await request("/users/me/stats", options)) || {};
             return {

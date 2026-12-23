@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#f8faff">
+    <title>Profile | DevHub</title>
+
+    <!-- Sets the theme before the page paints, so there is no light flash -->
+    <script>
+        (function () {
+            var root = document.documentElement, theme;
+            try { theme = localStorage.getItem("theme"); } catch (e) {}
+            if (!theme) theme = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+            root.dataset.theme = theme;
+            root.classList.add("js");
+        })();
+    </script>
+    <link rel="stylesheet" href="css/style.css">
+    <link rel="stylesheet" href="css/dashboard.css">
+</head>
+<body class="dashboard">
+    <a class="skip-link" href="#main">Skip to content</a>
+
+    <header class="topbar">
+        <button type="button" class="icon-btn sidebar-toggle" id="sidebar-toggle" aria-label="Open menu" aria-expanded="false" aria-controls="sidebar">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+        </button>
+        <a href="index.html" class="logo">
+            <span class="logo-icon" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><path d="m8 7-5 5 5 5M16 7l5 5-5 5M14 4l-4 16"/></svg></span>
+            <span class="logo-text">DevHub</span>
+        </a>
+        <span class="topbar-spacer"></span>
+        <button type="button" class="icon-btn" id="notify-btn" aria-label="Notifications">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 8 3 8H3s3-1 3-8M10 20a2 2 0 0 0 4 0"/></svg>
+        </button>
+        <button type="button" class="icon-btn theme-toggle" id="theme-toggle" aria-label="Dark mode" aria-pressed="false">
+            <svg class="icon icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.500 4a8.500 8.500 0 1 0 10.500 10.500z"/></svg>
+            <svg class="icon icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.500 1.500M17.500 17.500 19 19M19 5l-1.500 1.500M6.500 17.500 5 19"/></svg>
+        </button>
+        <a class="user-avatar" id="topbar-avatar" href="profile.html" aria-label="Your profile"></a>
+    </header>
+
+    <aside class="sidebar" id="sidebar">
+        <nav aria-label="Dashboard">
+            <ul>
+                <li><a class="side-link" href="dashboard.html#overview" title="Dashboard"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg><span>Dashboard</span></a></li>
+                <li><a class="side-link" href="dashboard.html#my-projects" title="My Projects"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6a2 2 0 0 1 2-2h4l2 3h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><span>My Projects</span></a></li>
+                <li><a class="side-link" href="dashboard.html#explore" title="Explore"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m15.500 8.500-2 5-5 2 2-5z"/></svg><span>Explore</span></a></li>
+                <li><a class="side-link" href="dashboard.html#saved" title="Saved"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-6-4-6 4z"/></svg><span>Saved</span></a></li>
+                <li><a class="side-link" id="side-profile" href="profile.html" title="Profile"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg><span>Profile</span></a></li>
+                <li><a class="side-link" href="messages.html" title="Messages"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.500 7.200L4 20l1-4.500A8 8 0 1 1 21 12z"/></svg><span>Messages</span></a></li>
+                <li><a class="side-link" href="#" title="Settings"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.900 4.900 7 7M17 17l2.100 2.100M19.100 4.900 17 7M7 17l-2.100 2.100"/></svg><span>Settings</span></a></li>
+                <li><a class="side-link" href="login.html" title="Logout" data-action="logout"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4M16 8l4 4-4 4M20 12H9"/></svg><span>Logout</span></a></li>
+            </ul>
+        </nav>
+    </aside>
+        <div class="overlay" id="overlay"></div>
+
+    <main class="content" id="main">
+        <div id="profile-state" role="status"></div>
+
+        <div class="view" id="profile-content" hidden>
+            <article class="profile-card panel" aria-labelledby="pf-name">
+                <div id="pf-avatar"></div>
+                <div class="profile-main">
+                    <h1 id="pf-name" tabindex="-1"></h1>
+                    <p class="muted" id="pf-joined"></p>
+                    <p class="pf-bio" id="pf-bio"></p>
+                    <ul class="tags" id="pf-skills" aria-label="Skills"></ul>
+                    <div class="profile-links" id="pf-links"></div>
+                </div>
+                <div class="profile-actions" id="pf-actions"></div>
+            </article>
+
+            <section class="stats" id="pf-stats" aria-label="Statistics">
+                <article class="stat-tile panel"><span class="stat-icon tone-blue" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><path d="M3 6a2 2 0 0 1 2-2h4l2 3h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></span><div><p class="stat-value" data-pf="totalProjects">0</p><p class="stat-label">Projects</p></div></article>
+                <article class="stat-tile panel"><span class="stat-icon tone-rose" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><path d="M12 20s-8-4.800-8-11a4.500 4.500 0 0 1 8-2.800A4.500 4.500 0 0 1 20 9c0 6.200-8 11-8 11z"/></svg></span><div><p class="stat-value" data-pf="totalLikes">0</p><p class="stat-label">Total likes</p></div></article>
+                <article class="stat-tile panel"><span class="stat-icon tone-green" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.500"/><path d="M2.500 20a6.500 6.500 0 0 1 13 0M16 4.800a3.500 3.500 0 0 1 0 6.400M18 14.500a6 6 0 0 1 3.500 5.500"/></svg></span><div><p class="stat-value" data-pf="followers">0</p><p class="stat-label">Followers</p></div></article>
+                <article class="stat-tile panel"><span class="stat-icon tone-amber" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.500"/><path d="M2.500 20a6.500 6.500 0 0 1 13 0M16 11l2 2 4-4"/></svg></span><div><p class="stat-value" data-pf="following">0</p><p class="stat-label">Following</p></div></article>
+            </section>
+
+            <section aria-labelledby="pf-projects-title">
+                <div class="section-head">
+                    <h2 id="pf-projects-title">Projects</h2>
+                    <button type="button" class="primary-btn" data-action="add-project" id="pf-add" hidden>
+                        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+                        Add Project
+                    </button>
+                </div>
+                <div class="project-grid results" id="pf-grid" aria-busy="true"></div>
+                <nav class="pager" id="pf-pager" aria-label="Pagination" hidden></nav>
+            </section>
+        </div>
+    </main>
+
+    <!-- ===== Add project ===== -->
+    <dialog class="modal panel" id="project-modal" aria-labelledby="modal-title">
+        <form id="project-form" novalidate>
+            <div class="modal-head">
+                <h2 id="modal-title">Add a project</h2>
+                <button type="button" class="icon-btn" id="modal-close" aria-label="Close">
+                    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+                </button>
+            </div>
+
+            <div class="form-field">
+                <label for="p-title">Title</label>
+                <input id="p-title" name="title" type="text" maxlength="60" autocomplete="off" aria-describedby="p-title-error" required>
+                <div class="field-foot"><p class="form-error" id="p-title-error"></p><span class="counter" id="p-title-count">0/60</span></div>
+            </div>
+            <div class="form-field">
+                <label for="p-description">Description</label>
+                <textarea id="p-description" name="description" rows="3" maxlength="200" aria-describedby="p-description-error" required></textarea>
+                <div class="field-foot"><p class="form-error" id="p-description-error"></p><span class="counter" id="p-description-count">0/200</span></div>
+            </div>
+            <div class="form-field">
+                <label for="p-technologies">Technologies</label>
+                <input id="p-technologies" name="technologies" type="text" placeholder="React, Node.js, MongoDB" autocomplete="off" aria-describedby="p-technologies-error" required>
+                <div class="field-foot"><p class="form-error" id="p-technologies-error">Separate with commas.</p></div>
+            </div>
+            <div class="form-field">
+                <label for="p-difficulty">Difficulty</label>
+                <select id="p-difficulty" name="difficulty">
+                    <option>Beginner</option><option>Intermediate</option><option>Advanced</option>
+                </select>
+            </div>
+            <div class="form-row">
+                <div class="form-field">
+                    <label for="p-githubUrl">GitHub link <span class="muted">(optional)</span></label>
+                    <input id="p-githubUrl" name="githubUrl" type="url" placeholder="https://github.com/you/project" aria-describedby="p-githubUrl-error">
+                    <div class="field-foot"><p class="form-error" id="p-githubUrl-error"></p></div>
+                </div>
+                <div class="form-field">
+                    <label for="p-liveDemo">Live demo <span class="muted">(optional)</span></label>
+                    <input id="p-liveDemo" name="liveDemo" type="url" placeholder="https://yourproject.com" aria-describedby="p-liveDemo-error">
+                    <div class="field-foot"><p class="form-error" id="p-liveDemo-error"></p></div>
+                </div>
+            </div>
+
+            <div class="form-field">
+                <span class="field-label" id="p-thumbnail-label">Thumbnail image <span class="muted">(optional)</span></span>
+                <div class="dropzone" id="dropzone">
+                    <input class="visually-hidden" id="p-thumbnail" name="thumbnail" type="file" accept="image/png,image/jpeg,image/webp" aria-labelledby="p-thumbnail-label" aria-describedby="p-thumbnail-error">
+                    <label class="dropzone-body" for="p-thumbnail" id="dropzone-body">
+                        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="1.500"/><path d="m21 16-5-5-8 8"/></svg>
+                        <span><strong>Click to upload</strong> or drag and drop</span>
+                        <span class="muted">JPG, PNG or WebP, up to 2 MB</span>
+                    </label>
+                    <div class="image-preview" id="image-preview" hidden>
+                        <img id="preview-img" alt="Thumbnail preview">
+                        <div class="preview-actions">
+                            <button type="button" class="secondary-btn small" id="change-image">Change</button>
+                            <button type="button" class="secondary-btn small" id="remove-image">Remove</button>
+                        </div>
+                    </div>
+                </div>
+                <div class="field-foot"><p class="form-error" id="p-thumbnail-error"></p></div>
+            </div>
+
+            <p class="form-error form-error-main" id="form-error" role="alert"></p>
+
+            <div class="modal-actions">
+                <button type="button" class="secondary-btn" id="modal-cancel">Cancel</button>
+                <button type="submit" class="primary-btn" id="project-submit">
+                    <span class="btn-spinner" hidden></span><span class="btn-label">Add project</span>
+                </button>
+            </div>
+        </form>
+    </dialog>
+
+    <!-- ===== Edit profile ===== -->
+    <dialog class="modal panel" id="profile-modal" aria-labelledby="profile-modal-title">
+        <form id="profile-form" novalidate>
+            <div class="modal-head">
+                <h2 id="profile-modal-title">Edit profile</h2>
+                <button type="button" class="icon-btn" id="profile-close" aria-label="Close">
+                    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+                </button>
+            </div>
+            <div class="form-field">
+                <label for="ep-fullName">Full name</label>
+                <input id="ep-fullName" name="fullName" type="text" maxlength="80" autocomplete="name" aria-describedby="ep-fullName-error" required>
+                <div class="field-foot"><p class="form-error" id="ep-fullName-error"></p></div>
+            </div>
+            <div class="form-field">
+                <label for="ep-bio">Bio</label>
+                <textarea id="ep-bio" name="bio" rows="3" maxlength="300" aria-describedby="ep-bio-error"></textarea>
+                <div class="field-foot"><p class="form-error" id="ep-bio-error"></p><span class="counter" id="ep-bio-count">0/300</span></div>
+            </div>
+            <div class="form-field">
+                <label for="ep-skills">Skills</label>
+                <input id="ep-skills" name="skills" type="text" placeholder="React, Node.js, MongoDB" autocomplete="off" aria-describedby="ep-skills-error">
+                <div class="field-foot"><p class="form-error" id="ep-skills-error">Separate with commas (up to 20).</p></div>
+            </div>
+            <div class="form-row">
+                <div class="form-field">
+                    <label for="ep-github">GitHub</label>
+                    <input id="ep-github" name="github" type="url" placeholder="https://github.com/you" aria-describedby="ep-github-error">
+                    <div class="field-foot"><p class="form-error" id="ep-github-error"></p></div>
+                </div>
+                <div class="form-field">
+                    <label for="ep-linkedin">LinkedIn</label>
+                    <input id="ep-linkedin" name="linkedin" type="url" placeholder="https://linkedin.com/in/you" aria-describedby="ep-linkedin-error">
+                    <div class="field-foot"><p class="form-error" id="ep-linkedin-error"></p></div>
+                </div>
+            </div>
+            <div class="form-field">
+                <label for="ep-profileImage">Profile picture link <span class="muted">(optional)</span></label>
+                <input id="ep-profileImage" name="profileImage" type="url" placeholder="https://example.com/me.jpg" aria-describedby="ep-profileImage-error">
+                <div class="field-foot"><p class="form-error" id="ep-profileImage-error"></p></div>
+            </div>
+            <p class="form-error form-error-main" id="profile-form-error" role="alert"></p>
+            <div class="modal-actions">
+                <button type="button" class="secondary-btn" id="profile-cancel">Cancel</button>
+                <button type="submit" class="primary-btn" id="profile-submit">
+                    <span class="btn-spinner" hidden></span><span class="btn-label">Save changes</span>
+                </button>
+            </div>
+        </form>
+    </dialog>
+
+    <!-- ===== Delete confirmation ===== -->
+    <dialog class="modal modal-sm panel" id="confirm-dialog" aria-labelledby="confirm-title" aria-describedby="confirm-message">
+        <div class="confirm-body">
+            <h2 id="confirm-title">Are you sure?</h2>
+            <p class="muted" id="confirm-message"></p>
+            <div class="modal-actions">
+                <button type="button" class="secondary-btn" id="confirm-cancel">Cancel</button>
+                <button type="button" class="danger-btn" id="confirm-ok">Confirm</button>
+            </div>
+        </div>
+    </dialog>
+
+    <div class="toast-region" id="toast-region" role="region" aria-label="Notifications"></div>
+
+    <script src="js/script.js"></script>
+    <script src="js/config.js"></script>
+    <script src="js/api.js"></script>
+    <script src="js/session-guard.js"></script>
+    <script src="js/toast.js"></script>
+    <script src="js/confirm.js"></script>
+    <script src="js/dashboard-utils.js"></script>
+    <script src="js/dashboard-render.js"></script>
+    <script src="js/layout.js"></script>
+    <script src="js/realtime.js"></script>
+    <script src="js/notifications.js"></script>
+    <script src="js/project-form.js"></script>
+    <script src="js/project-actions.js"></script>
+    <script src="js/profile.js"></script>
+</body>
+</html>

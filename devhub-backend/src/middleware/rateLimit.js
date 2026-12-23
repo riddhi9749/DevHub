@@ -17,4 +17,17 @@ const createLimiter = () =>
         }
     });
 
-module.exports = { loginLimiter: createLimiter(), registerLimiter: createLimiter() };
+// Chat spam protection: per logged-in user (routes using this run after authenticate)
+const messageLimiter = rateLimit({
+    windowMs: 60 * 1000,
+    limit: Number(process.env.MESSAGE_RATE_LIMIT_MAX) || 60,
+    standardHeaders: "draft-7",
+    legacyHeaders: false,
+    keyGenerator: (req) => String(req.user._id),
+    validate: { keyGeneratorIpFallback: false },
+    handler: (req, res) => {
+        res.status(429).json({ message: "You're sending messages too fast. Please slow down.", code: "RATE_LIMITED" });
+    }
+});
+
+module.exports = { loginLimiter: createLimiter(), registerLimiter: createLimiter(), messageLimiter };

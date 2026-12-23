@@ -1,6 +1,8 @@
 // Entry point: load settings, check them, connect to MongoDB, then start listening.
 require("dotenv").config({ quiet: true });
+const http = require("http");
 const app = require("./src/app");
+const realtime = require("./src/realtime");
 const { validateEnv } = require("./src/config/env");
 const { connectDB, disconnectDB } = require("./src/config/db");
 
@@ -21,7 +23,10 @@ async function start() {
         process.exit(1);
     }
 
-    const server = app.listen(PORT, () => {
+    // Express and Socket.IO share one HTTP server (and one port)
+    const server = http.createServer(app);
+    realtime.init(server);
+    server.listen(PORT, () => {
         console.log(`DevHub API running at http://localhost:${PORT}/api`);
     });
 
@@ -29,6 +34,7 @@ async function start() {
     const shutdown = (signal) => {
         console.log(`${signal} received. Shutting down...`);
         server.close(async () => {
+            await realtime.close();
             await disconnectDB();
             process.exit(0);
         });
