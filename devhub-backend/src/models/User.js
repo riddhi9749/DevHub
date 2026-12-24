@@ -1,6 +1,6 @@
 const mongoose = require("mongoose");
 const bcrypt = require("bcryptjs");
-const { urlField, uniqueList, jsonOptions } = require("../utils/schemaHelpers");
+const { isWebUrl, urlField, uniqueList, jsonOptions } = require("../utils/schemaHelpers");
 
 const userSchema = new mongoose.Schema(
     {
@@ -47,7 +47,25 @@ const userSchema = new mongoose.Schema(
         },
         github: urlField("GitHub link"),
         linkedin: urlField("LinkedIn link"),
-        profileImage: urlField("Profile image link"),
+        // Either a link to an image on the web, or the path of a picture uploaded through the API
+        profileImage: {
+            type: String,
+            trim: true,
+            default: "",
+            maxlength: [200, "Profile image must be 200 characters or fewer."],
+            validate: {
+                validator: (value) => value === "" || isWebUrl(value) || /^\/uploads\/avatars\/[\w.-]+$/.test(value),
+                message: "Profile image must be an uploaded picture or a full link starting with https://"
+            }
+        },
+        // "system" follows the device; the browser applies it, the server only remembers the choice
+        theme: {
+            type: String,
+            enum: { values: ["light", "dark", "system"], message: "Theme must be light, dark or system." },
+            default: "system"
+        },
+        // Login tokens issued before this moment stop working (set when the password changes)
+        passwordChangedAt: { type: Date, default: null },
         // Ids of the users who follow this user, and of the users this user follows
         followers: [{ type: mongoose.Schema.Types.ObjectId, ref: "User" }],
         following: [{ type: mongoose.Schema.Types.ObjectId, ref: "User" }],

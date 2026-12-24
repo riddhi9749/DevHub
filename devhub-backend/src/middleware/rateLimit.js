@@ -30,4 +30,29 @@ const messageLimiter = rateLimit({
     }
 });
 
-module.exports = { loginLimiter: createLimiter(), registerLimiter: createLimiter(), messageLimiter };
+// Per logged-in user. Password changes and AI calls (which cost money) get their own, stricter limits.
+function userLimiter({ windowMs, limit, message }) {
+    return rateLimit({
+        windowMs,
+        limit,
+        standardHeaders: "draft-7",
+        legacyHeaders: false,
+        keyGenerator: (req) => String(req.user._id),
+        validate: { keyGeneratorIpFallback: false },
+        handler: (req, res) => res.status(429).json({ message, code: "RATE_LIMITED" })
+    });
+}
+
+const passwordLimiter = userLimiter({
+    windowMs: 15 * 60 * 1000,
+    limit: Number(process.env.PASSWORD_RATE_LIMIT_MAX) || 5,
+    message: "Too many password attempts. Please wait a few minutes and try again."
+});
+
+const aiLimiter = userLimiter({
+    windowMs: 60 * 1000,
+    limit: Number(process.env.AI_RATE_LIMIT_MAX) || 10,
+    message: "You're using the AI tools too quickly. Please wait a moment and try again."
+});
+
+module.exports = { loginLimiter: createLimiter(), registerLimiter: createLimiter(), messageLimiter, passwordLimiter, aiLimiter };

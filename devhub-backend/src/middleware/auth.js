@@ -26,6 +26,11 @@ async function loadUser(token) {
     if (!user) {
         throw new HttpError(401, "This account no longer exists. Please sign up again.", null, "USER_NOT_FOUND");
     }
+
+    // Changing the password logs out every other device: older tokens are no longer accepted
+    if (user.passwordChangedAt && payload.iat < Math.floor(user.passwordChangedAt.getTime() / 1000)) {
+        throw new HttpError(401, "Your password was changed. Please log in again.", null, "TOKEN_INVALID");
+    }
     return user;
 }
 

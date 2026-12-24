@@ -50,7 +50,7 @@ function errorHandler(err, req, res, next) {
         if (err.code === "LIMIT_FILE_SIZE") {
             return send(res, 413, {
                 message: "The image is too large. The maximum size is 2 MB.",
-                errors: { thumbnail: "Image must be 2 MB or smaller." },
+                errors: { [err.field || "thumbnail"]: "Image must be 2 MB or smaller." },
                 code: "FILE_TOO_LARGE"
             });
         }

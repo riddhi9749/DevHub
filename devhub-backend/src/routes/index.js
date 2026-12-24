@@ -7,5 +7,6 @@ router.use("/projects", require("./projects.routes"));
 router.use("/users", require("./users.routes"));
 router.use("/messages", require("./messages.routes"));
 router.use("/notifications", require("./notifications.routes"));
+router.use("/ai", require("./ai.routes"));
 
 module.exports = router;

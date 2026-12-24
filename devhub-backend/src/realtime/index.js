@@ -41,8 +41,11 @@ async function authenticateSocket(socket, next) {
         const payload = verifyToken(token);
         if (!OBJECT_ID.test(payload.sub || "")) return next(new Error("TOKEN_INVALID"));
 
-        const user = await User.findById(payload.sub).select("_id");
+        const user = await User.findById(payload.sub).select("_id passwordChangedAt");
         if (!user) return next(new Error("USER_NOT_FOUND"));
+        if (user.passwordChangedAt && payload.iat < Math.floor(user.passwordChangedAt.getTime() / 1000)) {
+            return next(new Error("TOKEN_INVALID"));
+        }
 
         socket.data.userId = String(user._id);
         next();
