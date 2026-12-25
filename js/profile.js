@@ -28,7 +28,7 @@
 
     // ===== Page chrome: avatar, sidebar drawer, notifications =====
     const topAvatar = $("#topbar-avatar");
-    if (me?.fullName) topAvatar.textContent = initials(me.fullName);
+    ui.layout.paintTopbarAvatar();
 
     ui.layout.initDrawer();
     ui.realtime.connect(); // live notifications for the bell
@@ -191,8 +191,7 @@
         bio: (v) => (v.length > 300 ? "Use 300 characters or fewer." : ""),
         skills: (v) => { const list = toList(v); return list.length > 20 ? "Add 20 skills or fewer." : list.some((s) => s.length > 30) ? "Each skill must be 30 characters or fewer." : ""; },
         github: (v) => (!v.trim() || isHttpUrl(v.trim()) ? "" : "Enter a full link starting with https://"),
-        linkedin: (v) => (!v.trim() || isHttpUrl(v.trim()) ? "" : "Enter a full link starting with https://"),
-        profileImage: (v) => (!v.trim() || isHttpUrl(v.trim()) ? "" : "Enter a full link starting with https://")
+        linkedin: (v) => (!v.trim() || isHttpUrl(v.trim()) ? "" : "Enter a full link starting with https://")
     };
 
     const validateField = (name) => {
@@ -219,7 +218,6 @@
         field("skills").value = profile.skills.join(", ");
         field("github").value = profile.github;
         field("linkedin").value = profile.linkedin;
-        field("profileImage").value = profile.avatar;
         $("#ep-bio-count").textContent = `${profile.bio.length}/300`;
         setSaving(false);
         dialog.showModal();
@@ -256,13 +254,13 @@
                 bio: field("bio").value.trim(),
                 skills: toList(field("skills").value),
                 github: field("github").value.trim(),
-                linkedin: field("linkedin").value.trim(),
-                profileImage: field("profileImage").value.trim()
+                linkedin: field("linkedin").value.trim()
             });
             setSaving(false);
             dialog.close();
             ui.toast.success("Profile updated", "Your changes were saved.");
-            if (me) topAvatar.textContent = initials(field("fullName").value);
+            ui.layout.paintTopbarAvatar();
+            
             await Promise.all([loadProfile({ quiet: true }), loadProjects()]);
         } catch (error) {
             setSaving(false);

@@ -2,7 +2,7 @@
 // Everything else calls complete(). To use another provider, change this file only.
 const HttpError = require("../../utils/HttpError");
 
-const DEFAULT_MODEL = "gemini-2.5-flash";
+const DEFAULT_MODEL = "gemini-3.5-flash-lite";
 const BASE_URL = "https://generativelanguage.googleapis.com/v1beta/models";
 
 function settings() {

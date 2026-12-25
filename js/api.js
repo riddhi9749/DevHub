@@ -68,7 +68,7 @@
             try {
                 const target = remember ? window.localStorage : window.sessionStorage;
                 target.setItem(TOKEN_KEY, token);
-                target.setItem(USER_KEY, JSON.stringify({ id: user?.id, fullName: user?.fullName }));
+                target.setItem(USER_KEY, JSON.stringify({ id: user?.id, fullName: user?.fullName, avatar: avatarUrl(user?.profileImage) }));
             } catch (e) {
                 throw new ApiError("Your browser is blocking storage, so the login cannot be kept. Allow site data and try again.");
             }
@@ -102,6 +102,12 @@
         try { return ["http:", "https:"].includes(new URL(value).protocol) ? value : ""; } catch (e) { return ""; }
     }
 
+    // Profile pictures: a link on the web, or a picture uploaded to this server (/uploads/avatars/...)
+    function avatarUrl(value) {
+        if (typeof value === "string" && /^\/uploads\/avatars\/[\w.-]+$/.test(value)) return SERVER_ORIGIN + value;
+        return safeLink(value);
+    }
+
     const imageUrl = (value) => (typeof value === "string" && /^\/uploads\/projects\/[\w.-]+$/.test(value) ? SERVER_ORIGIN + value : "");
 
     function normalizeProject(raw) {
@@ -127,7 +133,7 @@
             thumbnail: imageUrl(raw.thumbnail),
             isOwner: Boolean(raw.isOwner),
             authorFollowed: Boolean(raw.authorFollowed),
-            author: author ? { id: String(author.id ?? author._id ?? ""), name: String(author.fullName ?? ""), avatar: safeLink(author.profileImage) } : null
+            author: author ? { id: String(author.id ?? author._id ?? ""), name: String(author.fullName ?? ""), avatar: avatarUrl(author.profileImage) } : null
         };
     }
 
@@ -153,7 +159,8 @@
             skills: Array.isArray(raw.skills) ? raw.skills.filter((s) => typeof s === "string") : [],
             github: safeLink(raw.github),
             linkedin: safeLink(raw.linkedin),
-            avatar: safeLink(raw.profileImage),
+            avatar: avatarUrl(raw.profileImage),
+            theme: ["light", "dark", "system"].includes(raw.theme) ? raw.theme : "system",
             joined: String(raw.createdAt ?? ""),
             totalProjects: Number(raw.totalProjects) || 0,
             totalLikes: Number(raw.totalLikes) || 0,
@@ -170,7 +177,7 @@
         return {
             id: String(raw.id ?? ""),
             name: String(raw.fullName ?? "Unknown developer"),
-            avatar: safeLink(raw.profileImage),
+            avatar: avatarUrl(raw.profileImage),
             online: Boolean(raw.online),
             lastSeenAt: raw.lastSeenAt ? String(raw.lastSeenAt) : ""
         };
@@ -207,7 +214,7 @@
         return {
             id: raw.id,
             type: raw.type,
-            actor: actor ? { id: String(actor.id ?? ""), name: String(actor.fullName ?? "Someone"), avatar: safeLink(actor.profileImage) } : { id: "", name: "Someone", avatar: "" },
+            actor: actor ? { id: String(actor.id ?? ""), name: String(actor.fullName ?? "Someone"), avatar: avatarUrl(actor.profileImage) } : { id: "", name: "Someone", avatar: "" },
             project: raw.project && typeof raw.project.title === "string" ? { id: String(raw.project.id ?? ""), title: raw.project.title } : null,
             conversationId: raw.conversationId ? String(raw.conversationId) : "",
             count: Number(raw.count) || 1,
@@ -245,6 +252,8 @@
 
         const controller = new AbortController();
         const timer = setTimeout(() => controller.abort("timeout"), config.REQUEST_TIMEOUT_MS);
+        const progress = window.DevHubUI?.progress;
+        progress?.start();
         const onAbort = () => controller.abort("cancelled");
         if (signal) signal.aborted ? onAbort() : signal.addEventListener("abort", onAbort, { once: true });
 
@@ -258,6 +267,7 @@
                 : "Can't reach the server. Check your connection and try again.", { code: "NETWORK" });
         } finally {
             clearTimeout(timer);
+            progress?.done();
             if (signal) signal.removeEventListener("abort", onAbort);
         }
 
@@ -265,6 +275,8 @@
         if (!response.ok) {
             const error = new ApiError(data?.message || `Something went wrong (error ${response.status}).`,
                 { status: response.status, fields: toFormFields(data?.errors), code: data?.code || null });
+            if (response.status === 429) error.message = data?.message || "Too many requests. Please wait a moment and try again.";
+            if (response.status >= 500 && data?.requestId) error.message += ` (Reference: ${String(data.requestId).slice(0, 8)})`;
             // A rejected login token (missing, expired, invalid) sends the user back to the login page
             if (response.status === 401 && auth && data?.code !== "INVALID_CREDENTIALS") {
                 session.expire(data?.code === "TOKEN_EXPIRED" ? "expired" : "login");
@@ -310,6 +322,8 @@
             const result = await request("/auth/login", { method: "POST", json: { email, password, remember }, auth: false });
             if (typeof result?.token !== "string") throw new ApiError("The server sent an unexpected response.");
             session.save(result.token, result.data, remember);
+            // The saved theme follows the account, so it applies right after login
+            window.DevHubUI?.theme?.setPref(result.data?.theme, { sync: false });
             return result.data;
         },
         async logout() {
@@ -320,20 +334,80 @@
             }
         },
         async getProfile(options = {}) {
-            return normalizeProfile(unwrap(await request("/users/me", options)));
+            const profile = normalizeProfile(unwrap(await request("/users/me", options)));
+            if (profile) {
+                session.updateUser({ fullName: profile.name, avatar: profile.avatar });
+                window.DevHubUI?.theme?.setPref(profile.theme, { sync: false }); // keep this browser in step with the account
+            }
+            return profile;
         },
         async getUser(id, options = {}) {
             const profile = normalizeProfile(unwrap(await request(`/users/${enc(id)}`, options)));
             if (!profile) throw new ApiError("The server sent an unexpected response.");
             return profile;
         },
-        // input: { fullName, bio, skills: [string], github, linkedin, profileImage }
+        // input: { fullName, bio, skills: [string], github, linkedin }
         async updateProfile(input) {
             const profile = normalizeProfile(unwrap(await request("/users/me", { method: "PUT", json: input })));
             if (!profile) throw new ApiError("The server sent an unexpected response.");
             session.updateUser({ fullName: profile.name });
             return profile;
         },
+
+        // ----- Settings -----
+        async uploadAvatar(file) {
+            const form = new FormData();
+            form.set("avatar", file);
+            const profile = normalizeProfile(unwrap(await request("/users/me/avatar", { method: "PUT", form })));
+            if (!profile) throw new ApiError("The server sent an unexpected response.");
+            session.updateUser({ avatar: profile.avatar });
+            return profile;
+        },
+        async removeAvatar() {
+            const profile = normalizeProfile(unwrap(await request("/users/me/avatar", { method: "DELETE" })));
+            session.updateUser({ avatar: "" });
+            return profile;
+        },
+        async savePreferences({ theme }) {
+            const profile = normalizeProfile(unwrap(await request("/users/me/preferences", { method: "PUT", json: { theme } })));
+            return profile?.theme ?? theme;
+        },
+        // The server answers with a fresh token (older ones stop working), so the login is kept up to date here
+        async changePassword({ currentPassword, newPassword, confirmPassword }) {
+            let remember = false;
+            try { remember = Boolean(window.localStorage.getItem(TOKEN_KEY)); } catch (e) { /* ignore */ }
+            const result = await request("/users/me/password", { method: "PUT", json: { currentPassword, newPassword, confirmPassword, remember } });
+            if (typeof result?.token !== "string") throw new ApiError("The server sent an unexpected response.");
+            session.save(result.token, result.data, remember);
+        },
+        async deleteAccount(password) {
+            await request("/users/me", { method: "DELETE", json: { password } });
+            session.clear();
+        },
+
+        // ----- AI tools -----
+        async generateDescription({ title, tech, idea }) {
+            const body = await request("/ai/project-description", { method: "POST", json: { title, technologies: tech, idea } });
+            const text = unwrap(body)?.description;
+            if (typeof text !== "string" || !text) throw new ApiError("The server sent an unexpected response.");
+            return text;
+        },
+        async generateReadme(input) {
+            const body = await request("/ai/readme", { method: "POST", json: {
+                title: input.title, description: input.description, technologies: input.tech,
+                features: input.features, githubUrl: input.github, liveDemo: input.demo
+            } });
+            const text = unwrap(body)?.readme;
+            if (typeof text !== "string" || !text) throw new ApiError("The server sent an unexpected response.");
+            return text;
+        },
+        async suggestTechStack({ idea, tech }) {
+            const body = await request("/ai/tech-stack", { method: "POST", json: { idea, technologies: tech } });
+            const stack = unwrap(body)?.stack;
+            if (!stack || typeof stack !== "object") throw new ApiError("The server sent an unexpected response.");
+            return stack;
+        },
+
         async getSavedProjects(query, options = {}) {
             return listOf(await request("/users/me/saved", { query, ...options }));
         },

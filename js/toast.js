@@ -33,10 +33,20 @@
 
     function show(type, title, message = "") {
         const host = region();
+        // The same message twice in a row (for example a retry loop) shows once
+        const key = `${type}|${title}|${message}`;
+        const existing = [...host.children].find((child) => child.dataset.key === key && !child.dataset.leaving);
+        if (existing) {
+            existing.classList.remove("pulse");
+            void existing.offsetWidth; // restarts the animation
+            existing.classList.add("pulse");
+            return existing;
+        }
         while (host.children.length >= MAX_VISIBLE) host.firstElementChild.remove();
 
         const node = document.createElement("div");
         node.className = `toast toast-${type}`;
+        node.dataset.key = key;
         node.setAttribute("role", type === "error" ? "alert" : "status");
 
         const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -65,7 +75,16 @@
 
         node.append(icon, text, close);
         host.append(node);
-        setTimeout(() => dismiss(node), DURATION[type]);
+
+        // The countdown pauses while the pointer or keyboard focus is on the toast, so it can be read
+        let timer = 0;
+        const arm = () => { clearTimeout(timer); timer = setTimeout(() => dismiss(node), DURATION[type]); };
+        const hold = () => clearTimeout(timer);
+        node.addEventListener("mouseenter", hold);
+        node.addEventListener("mouseleave", arm);
+        node.addEventListener("focusin", hold);
+        node.addEventListener("focusout", arm);
+        arm();
         return node;
     }
 

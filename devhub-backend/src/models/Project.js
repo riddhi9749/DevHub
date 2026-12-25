@@ -48,14 +48,17 @@ const projectSchema = new mongoose.Schema(
         author: {
             type: mongoose.Schema.Types.ObjectId,
             ref: "User",
-            required: [true, "Author is required."],
-            index: true
+            required: [true, "Author is required."] // indexed below together with createdAt
         }
     },
     { timestamps: true, toJSON: jsonOptions } // adds createdAt and updatedAt
 );
 
-projectSchema.index({ createdAt: -1 });
+// Indexes for the queries the app really runs (Explore, My Projects, filters)
+projectSchema.index({ createdAt: -1, _id: -1 }); // Explore, newest first
+projectSchema.index({ author: 1, createdAt: -1 }); // My Projects and public profiles
+projectSchema.index({ difficulty: 1, createdAt: -1 }); // difficulty filter
+projectSchema.index({ technologies: 1 }); // technology filter and the technology list
 
 projectSchema.pre("validate", function () {
     this.technologies = uniqueList(this.technologies);

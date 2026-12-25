@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="DevHub: an AI-powered portfolio platform for developers.">
+    <meta name="robots" content="noindex">
+    <meta name="theme-color" content="#f8faff">
+    <title>Settings | DevHub</title>
+
+    <!-- Sets the theme before the page paints, so there is no light flash -->
+    <script>
+        (function () {
+            var root = document.documentElement, theme, pref;
+            try { pref = localStorage.getItem("devhub_theme_pref"); theme = localStorage.getItem("theme"); } catch (e) {}
+            if (pref === "light" || pref === "dark") theme = pref;
+            else if (pref === "system" || !theme) theme = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+            root.dataset.theme = theme;
+            root.classList.add("js");
+        })();
+    </script>
+    <link rel="stylesheet" href="css/style.css">
+    <link rel="stylesheet" href="css/dashboard.css">
+    <link rel="stylesheet" href="css/settings.css">
+    <link rel="stylesheet" href="css/ai.css">
+    <link rel="stylesheet" href="css/polish.css">
+</head>
+<body class="dashboard">
+    <noscript><p style="margin:0;padding:12px 16px;background:#fef3c7;color:#78350f;text-align:center;font-family:system-ui,sans-serif">DevHub needs JavaScript. Please turn it on in your browser settings.</p></noscript>
+    <a class="skip-link" href="#main">Skip to content</a>
+
+    <header class="topbar">
+        <button type="button" class="icon-btn sidebar-toggle" id="sidebar-toggle" aria-label="Open menu" aria-expanded="false" aria-controls="sidebar">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+        </button>
+        <a href="index.html" class="logo">
+            <span class="logo-icon" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><path d="m8 7-5 5 5 5M16 7l5 5-5 5M14 4l-4 16"/></svg></span>
+            <span class="logo-text">DevHub</span>
+        </a>
+        <span class="topbar-spacer"></span>
+        <button type="button" class="icon-btn" id="notify-btn" aria-label="Notifications">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 8 3 8H3s3-1 3-8M10 20a2 2 0 0 0 4 0"/></svg>
+        </button>
+        <button type="button" class="icon-btn theme-toggle" id="theme-toggle" aria-label="Dark mode" aria-pressed="false">
+            <svg class="icon icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.500 4a8.500 8.500 0 1 0 10.500 10.500z"/></svg>
+            <svg class="icon icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.500 1.500M17.500 17.500 19 19M19 5l-1.500 1.500M6.500 17.500 5 19"/></svg>
+        </button>
+        <a class="user-avatar" id="topbar-avatar" href="profile.html" aria-label="Your profile"></a>
+    </header>
+
+    <aside class="sidebar" id="sidebar">
+        <nav aria-label="Dashboard">
+            <ul>
+                <li><a class="side-link" href="dashboard.html#overview" title="Dashboard"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg><span>Dashboard</span></a></li>
+                <li><a class="side-link" href="dashboard.html#my-projects" title="My Projects"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6a2 2 0 0 1 2-2h4l2 3h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><span>My Projects</span></a></li>
+                <li><a class="side-link" href="dashboard.html#explore" title="Explore"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m15.500 8.500-2 5-5 2 2-5z"/></svg><span>Explore</span></a></li>
+                <li><a class="side-link" href="dashboard.html#saved" title="Saved"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-6-4-6 4z"/></svg><span>Saved</span></a></li>
+                <li><a class="side-link" href="dashboard.html#ai" title="AI Tools"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.8 4.7L18.500 9.500l-4.700 1.800L12 16l-1.800-4.700L5.500 9.500l4.700-1.800zM19 15l.8 2.200L22 18l-2.200.8L19 21l-.8-2.200L16 18l2.200-.8z"/></svg><span>AI Tools</span></a></li>
+                <li><a class="side-link" id="side-profile" href="profile.html" title="Profile"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg><span>Profile</span></a></li>
+                <li><a class="side-link" href="messages.html" title="Messages"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.500 7.200L4 20l1-4.500A8 8 0 1 1 21 12z"/></svg><span>Messages</span></a></li>
+                <li><a class="side-link active" href="settings.html" title="Settings" aria-current="page"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.900 4.900 7 7M17 17l2.100 2.100M19.100 4.900 17 7M7 17l-2.100 2.100"/></svg><span>Settings</span></a></li>
+                <li><a class="side-link" href="login.html" title="Logout" data-action="logout"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4M16 8l4 4-4 4M20 12H9"/></svg><span>Logout</span></a></li>
+            </ul>
+        </nav>
+    </aside>
+        <div class="overlay" id="overlay"></div>
+
+    <main class="content" id="main">
+        <div class="view settings">
+            <header class="page-head">
+                <div>
+                    <h1 id="settings-title" tabindex="-1">Settings</h1>
+                    <p class="muted">Manage your profile, picture, appearance and account security.</p>
+                </div>
+            </header>
+
+            <div id="settings-state" role="status"></div>
+
+            <div id="settings-content" hidden>
+
+                <!-- ===== Profile ===== -->
+                <section class="panel settings-card" aria-labelledby="s-profile-title">
+                    <h2 id="s-profile-title">Profile</h2>
+                    <p class="muted">This is what other developers see on your public profile.</p>
+                    <form id="profile-form" novalidate>
+                        <div class="form-field">
+                            <label for="s-fullName">Full name</label>
+                            <input id="s-fullName" name="fullName" type="text" maxlength="80" autocomplete="name" aria-describedby="s-fullName-error">
+                            <div class="field-foot"><p class="form-error" id="s-fullName-error"></p></div>
+                        </div>
+                        <div class="form-field">
+                            <label for="s-bio">Bio</label>
+                            <textarea id="s-bio" name="bio" rows="3" maxlength="300" aria-describedby="s-bio-error"></textarea>
+                            <div class="field-foot"><p class="form-error" id="s-bio-error"></p><span class="counter" id="s-bio-count">0/300</span></div>
+                        </div>
+                        <div class="form-field">
+                            <label for="s-skills">Skills</label>
+                            <input id="s-skills" name="skills" type="text" placeholder="JavaScript, React, Node.js" autocomplete="off" aria-describedby="s-skills-error">
+                            <div class="field-foot"><p class="form-error" id="s-skills-error">Separate with commas.</p></div>
+                        </div>
+                        <div class="form-row">
+                            <div class="form-field">
+                                <label for="s-github">GitHub URL</label>
+                                <input id="s-github" name="github" type="url" placeholder="https://github.com/you" autocomplete="url" aria-describedby="s-github-error">
+                                <div class="field-foot"><p class="form-error" id="s-github-error"></p></div>
+                            </div>
+                            <div class="form-field">
+                                <label for="s-linkedin">LinkedIn URL</label>
+                                <input id="s-linkedin" name="linkedin" type="url" placeholder="https://www.linkedin.com/in/you" autocomplete="url" aria-describedby="s-linkedin-error">
+                                <div class="field-foot"><p class="form-error" id="s-linkedin-error"></p></div>
+                            </div>
+                        </div>
+                        <p class="form-error form-error-main" id="profile-form-error" role="alert"></p>
+                        <div class="settings-actions">
+                            <button type="submit" class="primary-btn" id="profile-submit"><span class="btn-spinner" hidden></span><span class="btn-label">Save changes</span></button>
+                        </div>
+                    </form>
+                </section>
+
+                <!-- ===== Profile picture ===== -->
+                <section class="panel settings-card" id="picture" aria-labelledby="s-picture-title">
+                    <h2 id="s-picture-title">Profile picture</h2>
+                    <p class="muted">JPG, PNG or WebP, up to 2 MB.</p>
+                    <div class="picture-row">
+                        <div id="picture-preview" class="picture-preview"></div>
+                        <div class="picture-controls">
+                            <input class="visually-hidden" id="s-avatar" type="file" accept="image/png,image/jpeg,image/webp" aria-describedby="s-avatar-error">
+                            <div class="settings-actions">
+                                <label class="secondary-btn" for="s-avatar" id="avatar-choose">Choose picture</label>
+                                <button type="button" class="primary-btn" id="avatar-save" hidden><span class="btn-spinner" hidden></span><span class="btn-label">Save picture</span></button>
+                                <button type="button" class="secondary-btn" id="avatar-cancel" hidden>Cancel</button>
+                                <button type="button" class="ghost-btn" id="avatar-remove" hidden>Remove</button>
+                            </div>
+                            <p class="form-error" id="s-avatar-error" role="alert"></p>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- ===== Appearance ===== -->
+                <section class="panel settings-card" aria-labelledby="s-theme-title">
+                    <h2 id="s-theme-title">Appearance</h2>
+                    <p class="muted">Your choice is saved to your account and applied every time you log in.</p>
+                    <fieldset class="theme-options" id="theme-options">
+                        <legend class="visually-hidden">Theme</legend>
+                        <label class="theme-option"><input type="radio" name="theme" value="light"><span><strong>Light</strong><small>Bright and clean</small></span></label>
+                        <label class="theme-option"><input type="radio" name="theme" value="dark"><span><strong>Dark</strong><small>Easy on the eyes</small></span></label>
+                        <label class="theme-option"><input type="radio" name="theme" value="system"><span><strong>System</strong><small>Match this device</small></span></label>
+                    </fieldset>
+                </section>
+
+                <!-- ===== Security ===== -->
+                <section class="panel settings-card" aria-labelledby="s-password-title">
+                    <h2 id="s-password-title">Change password</h2>
+                    <p class="muted">Other devices will be logged out when you change it.</p>
+                    <form id="password-form" novalidate>
+                        <input type="text" name="username" autocomplete="username" class="visually-hidden" tabindex="-1" aria-hidden="true">
+                        <div class="form-field">
+                            <label for="s-currentPassword">Current password</label>
+                            <input id="s-currentPassword" name="currentPassword" type="password" autocomplete="current-password" aria-describedby="s-currentPassword-error">
+                            <div class="field-foot"><p class="form-error" id="s-currentPassword-error"></p></div>
+                        </div>
+                        <div class="form-row">
+                            <div class="form-field">
+                                <label for="s-newPassword">New password</label>
+                                <input id="s-newPassword" name="newPassword" type="password" autocomplete="new-password" aria-describedby="s-newPassword-error">
+                                <div class="field-foot"><p class="form-error" id="s-newPassword-error">At least 8 characters, with a letter and a number.</p></div>
+                            </div>
+                            <div class="form-field">
+                                <label for="s-confirmPassword">Confirm new password</label>
+                                <input id="s-confirmPassword" name="confirmPassword" type="password" autocomplete="new-password" aria-describedby="s-confirmPassword-error">
+                                <div class="field-foot"><p class="form-error" id="s-confirmPassword-error"></p></div>
+                            </div>
+                        </div>
+                        <p class="form-error form-error-main" id="password-form-error" role="alert"></p>
+                        <div class="settings-actions">
+                            <button type="submit" class="primary-btn" id="password-submit"><span class="btn-spinner" hidden></span><span class="btn-label">Update password</span></button>
+                        </div>
+                    </form>
+                </section>
+
+                <!-- ===== Danger zone ===== -->
+                <section class="panel settings-card danger-zone" aria-labelledby="s-delete-title">
+                    <h2 id="s-delete-title">Delete account</h2>
+                    <p class="muted">This permanently deletes your profile, projects, messages and notifications. It can't be undone.</p>
+                    <form id="delete-form" novalidate>
+                        <div class="form-field">
+                            <label for="s-deletePassword">Enter your password to confirm</label>
+                            <input id="s-deletePassword" name="password" type="password" autocomplete="current-password" aria-describedby="s-deletePassword-error">
+                            <div class="field-foot"><p class="form-error" id="s-deletePassword-error"></p></div>
+                        </div>
+                        <p class="form-error form-error-main" id="delete-form-error" role="alert"></p>
+                        <div class="settings-actions">
+                            <button type="submit" class="danger-btn" id="delete-submit"><span class="btn-spinner" hidden></span><span class="btn-label">Delete my account</span></button>
+                        </div>
+                    </form>
+                </section>
+            </div>
+        </div>
+    </main>
+
+    <!-- ===== Confirmation ===== -->
+    <dialog class="modal modal-sm panel" id="confirm-dialog" aria-labelledby="confirm-title" aria-describedby="confirm-message">
+        <div class="confirm-body">
+            <h2 id="confirm-title">Are you sure?</h2>
+            <p class="muted" id="confirm-message"></p>
+            <div class="modal-actions">
+                <button type="button" class="secondary-btn" id="confirm-cancel">Cancel</button>
+                <button type="button" class="danger-btn" id="confirm-ok">Confirm</button>
+            </div>
+        </div>
+    </dialog>
+
+    <div class="toast-region" id="toast-region" role="region" aria-label="Notifications"></div>
+
+    <script src="js/script.js"></script>
+    <script src="js/theme.js"></script>
+    <script src="js/polish.js"></script>
+    <script src="js/config.js"></script>
+    <script src="js/api.js"></script>
+    <script src="js/session-guard.js"></script>
+    <script src="js/toast.js"></script>
+    <script src="js/confirm.js"></script>
+    <script src="js/dashboard-utils.js"></script>
+    <script src="js/dashboard-render.js"></script>
+    <script src="js/layout.js"></script>
+    <script src="js/realtime.js"></script>
+    <script src="js/notifications.js"></script>
+    <script src="js/settings.js"></script>
+</body>
+</html>

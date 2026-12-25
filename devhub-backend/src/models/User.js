@@ -25,10 +25,17 @@ const userSchema = new mongoose.Schema(
             required: [true, "Password is required."],
             minlength: [8, "Password must be at least 8 characters."],
             maxlength: [72, "Password must be 72 characters or fewer."], // bcrypt ignores anything longer
-            validate: {
-                validator: (value) => /[A-Za-z]/.test(value) && /\d/.test(value),
-                message: "Password must contain at least one letter and one number."
-            },
+            validate: [
+                {
+                    validator: (value) => /[A-Za-z]/.test(value) && /\d/.test(value),
+                    message: "Password must contain at least one letter and one number."
+                },
+                {
+                    // bcrypt only reads the first 72 BYTES: accented letters and emoji take more than one byte each
+                    validator: (value) => Buffer.byteLength(value, "utf8") <= 72,
+                    message: "Password is too long. Use 72 bytes or fewer (accented letters and emoji count as more than one)."
+                }
+            ],
             select: false // never returned by queries unless asked for with .select("+password")
         },
         bio: {

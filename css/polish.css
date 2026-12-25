@@ -1,0 +1,48 @@
+/* Shared polish: progress bar, focus rings, smooth view changes. Loaded after the page's main stylesheet. */
+
+.progress-bar {
+    position: fixed;
+    inset: 0 0 auto 0;
+    z-index: 100;
+    height: 3px;
+    background: linear-gradient(90deg, var(--primary, #2563eb), var(--accent, #7c3aed));
+    transform: scaleX(0);
+    transform-origin: left;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.25s ease;
+}
+.progress-bar.active { opacity: 1; animation: progress-run 2.4s cubic-bezier(0.1, 0.6, 0.2, 1) forwards; }
+@keyframes progress-run { 0% { transform: scaleX(0.05); } 60% { transform: scaleX(0.7); } 100% { transform: scaleX(0.92); } }
+
+/* One clear keyboard focus style everywhere */
+:where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+    outline: 2px solid var(--primary, #2563eb);
+    outline-offset: 2px;
+}
+
+/* Smooth changes between dashboard views and page content */
+.view:not([hidden]) { animation: view-in 0.28s ease both; }
+@keyframes view-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+
+/* Anchors (such as #picture) do not hide under the sticky topbar */
+:target { scroll-margin-top: 90px; }
+
+/* Long words and links never push the page wider than a phone screen */
+.content, .panel, .card, .bubble { overflow-wrap: anywhere; }
+img, svg, video { max-width: 100%; }
+
+/* Easier tapping on touch screens */
+@media (pointer: coarse) {
+    .side-link, .primary-btn, .secondary-btn, .danger-btn, .ghost-btn, button { min-height: 44px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .progress-bar.active { animation: none; transform: scaleX(0.6); }
+    .view:not([hidden]) { animation: none; }
+    html { scroll-behavior: auto; }
+}
+
+/* A repeated toast pulses instead of stacking */
+.toast.pulse { animation: toast-pulse 0.35s ease; }
+@keyframes toast-pulse { 50% { transform: scale(1.03); } }

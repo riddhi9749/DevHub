@@ -9,17 +9,21 @@
     <!-- Sets the theme before the page paints, so there is no light flash -->
     <script>
         (function () {
-            var root = document.documentElement, theme;
-            try { theme = localStorage.getItem("theme"); } catch (e) {}
-            if (!theme) theme = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+            var root = document.documentElement, theme, pref;
+            try { pref = localStorage.getItem("devhub_theme_pref"); theme = localStorage.getItem("theme"); } catch (e) {}
+            if (pref === "light" || pref === "dark") theme = pref;
+            else if (pref === "system" || !theme) theme = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
             root.dataset.theme = theme;
             root.classList.add("js");
         })();
     </script>
     <link rel="stylesheet" href="css/style.css">
     <link rel="stylesheet" href="css/dashboard.css">
+    <link rel="stylesheet" href="css/ai.css">
+    <link rel="stylesheet" href="css/polish.css">
 </head>
 <body class="dashboard">
+    <noscript><p style="margin:0;padding:12px 16px;background:#fef3c7;color:#78350f;text-align:center;font-family:system-ui,sans-serif">DevHub needs JavaScript. Please turn it on in your browser settings.</p></noscript>
     <a class="skip-link" href="#main">Skip to content</a>
 
     <header class="topbar">
@@ -48,9 +52,10 @@
                 <li><a class="side-link" href="dashboard.html#my-projects" title="My Projects"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6a2 2 0 0 1 2-2h4l2 3h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><span>My Projects</span></a></li>
                 <li><a class="side-link" href="dashboard.html#explore" title="Explore"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m15.500 8.500-2 5-5 2 2-5z"/></svg><span>Explore</span></a></li>
                 <li><a class="side-link" href="dashboard.html#saved" title="Saved"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-6-4-6 4z"/></svg><span>Saved</span></a></li>
+                <li><a class="side-link" href="dashboard.html#ai" title="AI Tools"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.8 4.7L18.500 9.500l-4.700 1.800L12 16l-1.800-4.700L5.500 9.500l4.700-1.800zM19 15l.8 2.200L22 18l-2.200.8L19 21l-.8-2.200L16 18l2.200-.8z"/></svg><span>AI Tools</span></a></li>
                 <li><a class="side-link" id="side-profile" href="profile.html" title="Profile"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg><span>Profile</span></a></li>
                 <li><a class="side-link" href="messages.html" title="Messages"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.500 7.200L4 20l1-4.500A8 8 0 1 1 21 12z"/></svg><span>Messages</span></a></li>
-                <li><a class="side-link" href="#" title="Settings"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.900 4.900 7 7M17 17l2.100 2.100M19.100 4.900 17 7M7 17l-2.100 2.100"/></svg><span>Settings</span></a></li>
+                <li><a class="side-link" href="settings.html" title="Settings"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.900 4.900 7 7M17 17l2.100 2.100M19.100 4.900 17 7M7 17l-2.100 2.100"/></svg><span>Settings</span></a></li>
                 <li><a class="side-link" href="login.html" title="Logout" data-action="logout"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4M16 8l4 4-4 4M20 12H9"/></svg><span>Logout</span></a></li>
             </ul>
         </nav>
@@ -118,6 +123,18 @@
                 <label for="p-technologies">Technologies</label>
                 <input id="p-technologies" name="technologies" type="text" placeholder="React, Node.js, MongoDB" autocomplete="off" aria-describedby="p-technologies-error" required>
                 <div class="field-foot"><p class="form-error" id="p-technologies-error">Separate with commas.</p></div>
+            </div>
+            <div class="ai-assist">
+                <div class="form-field">
+                    <label for="p-idea">Short idea <span class="muted">(used by the AI, not saved)</span></label>
+                    <input id="p-idea" name="idea" type="text" maxlength="500" placeholder="A site where developers share portfolios and chat" autocomplete="off" aria-describedby="p-idea-error">
+                    <div class="field-foot"><p class="form-error" id="p-idea-error"></p></div>
+                </div>
+                <button type="button" class="secondary-btn ai-btn" id="p-generate">
+                    <span class="btn-spinner" hidden></span>
+                    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.8 4.7L18.500 9.500l-4.700 1.800L12 16l-1.800-4.700L5.500 9.500l4.700-1.800zM19 15l.8 2.200L22 18l-2.200.8L19 21l-.8-2.200L16 18l2.200-.8z"/></svg>
+                    <span class="btn-label">Generate description with AI</span>
+                </button>
             </div>
             <div class="form-field">
                 <label for="p-difficulty">Difficulty</label>
@@ -205,11 +222,7 @@
                     <div class="field-foot"><p class="form-error" id="ep-linkedin-error"></p></div>
                 </div>
             </div>
-            <div class="form-field">
-                <label for="ep-profileImage">Profile picture link <span class="muted">(optional)</span></label>
-                <input id="ep-profileImage" name="profileImage" type="url" placeholder="https://example.com/me.jpg" aria-describedby="ep-profileImage-error">
-                <div class="field-foot"><p class="form-error" id="ep-profileImage-error"></p></div>
-            </div>
+            <p class="muted">Change your profile picture in <a class="text-link" href="settings.html#picture">Settings</a>.</p>
             <p class="form-error form-error-main" id="profile-form-error" role="alert"></p>
             <div class="modal-actions">
                 <button type="button" class="secondary-btn" id="profile-cancel">Cancel</button>
@@ -235,6 +248,8 @@
     <div class="toast-region" id="toast-region" role="region" aria-label="Notifications"></div>
 
     <script src="js/script.js"></script>
+    <script src="js/theme.js"></script>
+    <script src="js/polish.js"></script>
     <script src="js/config.js"></script>
     <script src="js/api.js"></script>
     <script src="js/session-guard.js"></script>

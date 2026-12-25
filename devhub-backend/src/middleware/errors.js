@@ -1,6 +1,7 @@
 // Every error leaves the API as JSON shaped { message, errors?, code }, which is what the frontend expects.
 const mongoose = require("mongoose");
 const HttpError = require("../utils/HttpError");
+const logger = require("../utils/logger");
 
 const DEFAULT_CODES = {
     400: "BAD_REQUEST",
@@ -15,7 +16,12 @@ const DEFAULT_CODES = {
 };
 
 const send = (res, status, { message, errors, code }) =>
-    res.status(status).json({ message, ...(errors && { errors }), code: code || DEFAULT_CODES[status] || "ERROR" });
+    res.status(status).json({
+        message,
+        ...(errors && { errors }),
+        code: code || DEFAULT_CODES[status] || "ERROR",
+        ...(status >= 500 && res.req?.id && { requestId: res.req.id }) // quote this when reporting a problem
+    });
 
 function notFound(req, res) {
     send(res, 404, { message: `Route not found: ${req.method} ${req.originalUrl}`, code: "ROUTE_NOT_FOUND" });
@@ -35,6 +41,9 @@ function errorHandler(err, req, res, next) {
     // Malformed or oversized request body
     if (err.type === "entity.parse.failed") {
         return send(res, 400, { message: "The request body is not valid JSON." });
+    }
+    if (err.type === "request.aborted" || err.type === "encoding.unsupported" || err.type === "charset.unsupported") {
+        return send(res, 400, { message: "The request could not be read." });
     }
     if (err.type === "entity.too.large") {
         return send(res, 413, { message: "The request body is too large." });
@@ -92,13 +101,13 @@ function errorHandler(err, req, res, next) {
 
     // MongoDB cannot be reached
     if (isDatabaseDown(err)) {
-        console.error("Database unavailable:", err.message);
+        logger.error("Database unavailable", { requestId: req.id, error: err.message });
         return send(res, 503, { message: "The database is unavailable. Please try again shortly." });
     }
 
     // Anything else is a bug on our side: log the details, hide them from the client
-    console.error(err);
-    send(res, 500, { message: "Something went wrong on the server.", code: "SERVER_ERROR" });
+    logger.error("Unhandled error", { requestId: req.id, method: req.method, path: req.originalUrl.split("?")[0], user: req.user ? String(req.user._id) : undefined, error: err.message, stack: err.stack });
+    send(res, 500, { message: "Something went wrong on the server. Please try again.", code: "SERVER_ERROR" });
 }
 
 module.exports = { notFound, errorHandler };

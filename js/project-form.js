@@ -20,7 +20,7 @@
     const previewImg = $("preview-img");
     const dropBody = $("dropzone-body");
 
-    const FIELDS = ["title", "description", "technologies", "difficulty", "githubUrl", "liveDemo"];
+    const FIELDS = ["title", "description", "technologies", "difficulty", "githubUrl", "liveDemo", "idea"];
     const FIELD_ERRORS = { tech: "technologies", github: "githubUrl", demo: "liveDemo" }; // api field -> input id suffix
     const LIMITS = { title: 60, description: 200 };
     const IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"];
@@ -133,6 +133,61 @@
         mainError.textContent = "";
     }
 
+    // ===== AI description =====
+    const generateBtn = $("p-generate");
+    let generating = false;
+    let generation = 0; // a counter, so an answer that arrives after the dialog was reused is ignored
+
+    function setGenerating(value) {
+        generating = value;
+        generateBtn.disabled = value;
+        generateBtn.querySelector(".btn-spinner").hidden = !value;
+        generateBtn.querySelector(".btn-label").textContent = value ? "Writing…" : "Generate description with AI";
+        form.setAttribute("aria-busy", String(value || saving));
+    }
+
+    generateBtn.addEventListener("click", async () => {
+        if (generating || saving) return;
+        mainError.textContent = "";
+
+        const idea = field("idea").value.trim();
+        const problems = {
+            title: validators.title(field("title").value),
+            technologies: validators.technologies(field("technologies").value),
+            idea: idea.length < 10 ? "Describe your idea in at least 10 characters." : ""
+        };
+        for (const [name, message] of Object.entries(problems)) setError(name, message);
+        if (Object.values(problems).some(Boolean)) {
+            form.querySelector('[aria-invalid="true"]')?.focus();
+            mainError.textContent = "The AI needs a title, technologies and a short idea.";
+            return;
+        }
+
+        const token = ++generation;
+        setGenerating(true);
+        try {
+            const text = await api.generateDescription({ title: field("title").value.trim(), tech: toList(field("technologies").value), idea });
+            if (token !== generation) return;
+            field("description").value = text.slice(0, LIMITS.description);
+            updateCounter("description");
+            validateField("description");
+            field("description").focus();
+            ui.toast.success("Description ready", "Check it over and edit anything you like.");
+        } catch (error) {
+            if (token !== generation) return;
+            if (error.fields) {
+                for (const [name, message] of Object.entries(error.fields)) {
+                    const key = FIELD_ERRORS[name] ?? name;
+                    if (FIELDS.includes(key)) setError(key, message);
+                }
+            }
+            mainError.textContent = error.fields ? "Fix the highlighted fields and try again." : error.message;
+            if (error.status === 401 || error.code === "NETWORK") notifyError(error);
+        } finally {
+            if (token === generation) setGenerating(false);
+        }
+    });
+
     function open({ project = null, onSaved: callback } = {}) {
         mode = project ? "edit" : "create";
         editing = project;
@@ -143,6 +198,8 @@
         form.reset();
         fileInput.value = "";
         resetErrors();
+        generation++; // drop any AI answer still on its way
+        setGenerating(false);
 
         title.textContent = project ? "Edit project" : "Add a project";
         if (project) {
@@ -171,6 +228,8 @@
     dialog.addEventListener("click", (event) => { if (event.target === dialog) close(); });
     $("modal-close").addEventListener("click", close);
     $("modal-cancel").addEventListener("click", close);
+
+    field("idea").addEventListener("input", () => { if (field("idea").getAttribute("aria-invalid") === "true") setError("idea", ""); });
 
     for (const name of Object.keys(validators)) {
         field(name).addEventListener("blur", () => validateField(name));

@@ -55,4 +55,16 @@ const aiLimiter = userLimiter({
     message: "You're using the AI tools too quickly. Please wait a moment and try again."
 });
 
-module.exports = { loginLimiter: createLimiter(), registerLimiter: createLimiter(), messageLimiter, passwordLimiter, aiLimiter };
+// A generous ceiling for the whole API, per IP address. The stricter limiters above sit on top of it.
+const apiLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: Number(process.env.API_RATE_LIMIT_MAX) || 600,
+    standardHeaders: "draft-7",
+    legacyHeaders: false,
+    skip: (req) => req.path === "/health",
+    handler: (req, res) => {
+        res.status(429).json({ message: "Too many requests. Please slow down and try again in a few minutes.", code: "RATE_LIMITED" });
+    }
+});
+
+module.exports = { apiLimiter, loginLimiter: createLimiter(), registerLimiter: createLimiter(), messageLimiter, passwordLimiter, aiLimiter };

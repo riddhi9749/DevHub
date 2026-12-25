@@ -94,10 +94,14 @@ async function listProjects(query, viewer, { mineOnly = false, savedOnly = false
     const page = toPositiveInt(query.page, 1, 100000);
     const limit = toPositiveInt(query.limit, 9, 50);
 
+    // Newest/oldest can sort straight from the createdAt index; only "most liked" needs the computed count first
+    const sortStages = sortName === "liked"
+        ? [{ $addFields: { likesCount: { $size: { $ifNull: ["$likes", []] } } } }, { $sort: SORTS.liked }]
+        : [{ $sort: SORTS[sortName] }];
+
     const [result] = await Project.aggregate([
         { $match: match },
-        { $addFields: { likesCount: { $size: { $ifNull: ["$likes", []] } } } },
-        { $sort: SORTS[sortName] },
+        ...sortStages,
         { $facet: { items: [{ $skip: (page - 1) * limit }, { $limit: limit }], total: [{ $count: "count" }] } }
     ]);
 

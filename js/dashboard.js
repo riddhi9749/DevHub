@@ -6,7 +6,7 @@
     const render = ui.render;
 
     const PAGE_SIZE = 9;
-    const VIEWS = ["overview", "my-projects", "explore", "saved"];
+    const VIEWS = ["overview", "my-projects", "explore", "saved", "ai"];
     const $ = (selector, root = document) => root.querySelector(selector);
     const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 
@@ -177,7 +177,8 @@
         const paintName = (name) => {
             $("#profile-name").textContent = name;
             $("#welcome-text").textContent = `Welcome back, ${name.split(" ")[0]}.`;
-            for (const id of ["topbar-avatar", "profile-avatar"]) $(`#${id}`).textContent = initials(name);
+            $("#profile-avatar").textContent = initials(name);
+            ui.layout.paintTopbarAvatar({ fullName: name, avatar: session.getUser()?.avatar });
         };
         if (cached?.fullName) paintName(cached.fullName); // instant, before the server answers
 
@@ -185,6 +186,8 @@
             const profile = await api.getProfile();
             if (!profile) return;
             paintName(profile.name);
+            ui.layout.paintTopbarAvatar({ fullName: profile.name, avatar: profile.avatar });
+            $("#profile-avatar").replaceChildren(...(profile.avatar ? [Object.assign(new Image(), { src: profile.avatar, alt: "" })] : [document.createTextNode(initials(profile.name))]));
             $("#profile-bio").textContent = profile.bio || "Add a short bio so people know what you build.";
             $("#profile-skills").innerHTML = profile.skills.map((skill) => `<li>${esc(skill)}</li>`).join("");
         } catch (error) {
@@ -231,6 +234,7 @@
             if (active) link.setAttribute("aria-current", "page"); else link.removeAttribute("aria-current");
         }
         lists[name]?.ensureLoaded();
+        document.dispatchEvent(new CustomEvent("devhub:view", { detail: name }));
         closeDrawer();
         if (focus) $(`.view[data-view="${name}"] h1`)?.focus({ preventScroll: true });
         window.scrollTo({ top: 0 });

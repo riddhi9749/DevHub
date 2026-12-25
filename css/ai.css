@@ -1,0 +1,46 @@
+/* AI features: the "Generate with AI" box in the project dialog and the AI Tools view. Loaded after dashboard.css. */
+
+.ai-assist {
+    display: grid;
+    gap: 12px;
+    margin: 4px 0 16px;
+    padding: 14px;
+    border: 1px dashed var(--border);
+    border-radius: var(--radius-sm);
+    background: color-mix(in srgb, var(--primary) 5%, var(--surface));
+}
+.ai-assist .form-field { margin: 0; }
+.ai-btn { justify-self: start; gap: 8px; }
+
+.ai-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; align-items: start; }
+.ai-card { padding: 22px; }
+.ai-card h2 { margin: 0 0 16px; font-size: 1.1rem; }
+.ai-card h3 { margin: 0; font-size: 0.95rem; }
+.ai-card form { display: grid; gap: 4px; }
+.ai-card .primary-btn { justify-self: start; gap: 8px; margin-top: 6px; }
+
+.ai-output { margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--border); }
+.ai-output-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+.ai-output-actions { display: flex; gap: 8px; }
+.ai-output textarea {
+    width: 100%;
+    padding: 12px 14px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--surface);
+    color: var(--text);
+    font: 0.82rem/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    resize: vertical;
+}
+.ai-output textarea:focus { border-color: var(--primary); outline: 2px solid var(--primary); outline-offset: 1px; }
+
+.stack-result { display: grid; gap: 12px; margin-top: 18px; }
+.stack-result:empty { display: none; }
+.stack-result[aria-busy="true"] { opacity: 0.5; }
+.stack-group { padding: 14px 16px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); }
+.stack-group h3 { margin-bottom: 8px; font-size: 0.78rem; letter-spacing: 0.06em; text-transform: uppercase; color: var(--primary); }
+.stack-group ul { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.stack-group li { display: grid; gap: 2px; }
+.stack-group li .muted { font-size: 0.82rem; }
+
+@media (max-width: 1100px) { .ai-grid { grid-template-columns: minmax(0, 1fr); } }

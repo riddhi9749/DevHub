@@ -1,0 +1,31 @@
+# Render Blueprint: Render reads this file when you choose "New > Blueprint" and connects your GitHub repository.
+services:
+  - type: web
+    name: devhub-api
+    runtime: node
+    region: singapore          # closest Render region to India
+    plan: free                 # free instances sleep after 15 minutes without traffic
+    rootDir: devhub-backend
+    buildCommand: npm ci
+    startCommand: npm start
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: 22
+      - key: JWT_SECRET
+        generateValue: true     # Render creates a strong random secret
+      - key: JWT_EXPIRES_IN
+        value: 7d
+      - key: COOKIE_SAMESITE
+        value: none             # frontend (Vercel) and API (Render) are different sites
+      - key: MONGODB_URI
+        sync: false             # paste your Atlas connection string in the Render dashboard
+      - key: CLIENT_ORIGIN
+        sync: false             # your Vercel address, for example https://devhub.vercel.app
+      - key: GEMINI_API_KEY
+        sync: false             # optional: enables the AI tools
+      - key: AI_MODEL
+        value: gemini-3.5-flash-lite

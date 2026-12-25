@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="robots" content="noindex">
+    <meta name="theme-color" content="#f8faff">
+    <title>Page not found | DevHub</title>
+    <script>
+        (function () {
+            var root = document.documentElement, theme, pref;
+            try { pref = localStorage.getItem("devhub_theme_pref"); theme = localStorage.getItem("theme"); } catch (e) {}
+            if (pref === "light" || pref === "dark") theme = pref;
+            else if (pref === "system" || !theme) theme = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+            root.dataset.theme = theme;
+        })();
+    </script>
+    <style>
+        :root { --bg: #f8faff; --surface: #fff; --text: #0f172a; --muted: #475569; --border: #dbe3f0; --primary: #2563eb; --accent: #7c3aed; }
+        [data-theme="dark"] { --bg: #0b1020; --surface: #111a2e; --text: #f1f5f9; --muted: #a3b1c6; --border: #25324b; }
+        * { box-sizing: border-box; }
+        body { display: grid; min-height: 100vh; place-items: center; margin: 0; padding: 24px; background: var(--bg); color: var(--text); font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+        main { width: min(100%, 460px); padding: 40px 28px; border: 1px solid var(--border); border-radius: 20px; background: var(--surface); text-align: center; animation: in 0.35s ease both; }
+        .code { margin: 0; background: linear-gradient(90deg, var(--primary), var(--accent)); -webkit-background-clip: text; background-clip: text; color: transparent; font-size: 4.5rem; font-weight: 800; line-height: 1; }
+        h1 { margin: 12px 0 8px; font-size: 1.4rem; }
+        p { margin: 0 0 24px; color: var(--muted); line-height: 1.6; }
+        .actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
+        a { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 22px; border: 1px solid var(--border); border-radius: 10px; color: var(--text); font-weight: 600; text-decoration: none; }
+        a.primary { border-color: transparent; background: var(--primary); color: #fff; }
+        a:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+        @keyframes in { from { opacity: 0; transform: translateY(8px); } }
+        @media (prefers-reduced-motion: reduce) { main { animation: none; } }
+    </style>
+</head>
+<body>
+    <main>
+        <p class="code" aria-hidden="true">404</p>
+        <h1>This page doesn't exist</h1>
+        <p>The link may be broken, or the page may have moved.</p>
+        <div class="actions">
+            <a class="primary" href="/dashboard.html">Go to dashboard</a>
+            <a href="/index.html">Home</a>
+        </div>
+    </main>
+</body>
+</html>

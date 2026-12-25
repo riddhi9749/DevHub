@@ -28,6 +28,7 @@
     };
     if (params.get("registered")) statusMessage.textContent = "Account created. Log in to continue.";
     else if (params.get("loggedout")) statusMessage.textContent = "You have been logged out.";
+    else if (params.get("deleted")) statusMessage.textContent = "Your account was deleted.";
     else if (NOTICES[params.get("reason")]) statusMessage.textContent = NOTICES[params.get("reason")];
 
     // ===== Validation =====

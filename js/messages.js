@@ -30,8 +30,7 @@
 
     const active = () => conversations.find((c) => c.id === activeId) || null;
     ui.layout.initDrawer();
-    if (session.getUser()?.fullName) $("#topbar-avatar").textContent = ui.utils.initials(session.getUser().fullName);
-
+    
     // ===== Online status =====
     function statusOf(person) {
         if (person.online) return { text: "Online", online: true };
