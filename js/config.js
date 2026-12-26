@@ -3,7 +3,7 @@
 //  - opened from anywhere else (Vercel): PRODUCTION_API_URL below
 // After you deploy the backend to Render, paste its address here (it must end with /api).
 (function () {
-    const PRODUCTION_API_URL = "https://devhub-api.onrender.com/api";
+    const PRODUCTION_API_URL =  "https://devhub-api-nkog.onrender.com/api";
 
     const host = window.location.hostname;
     const isLocal = !host || host === "localhost" || host === "127.0.0.1" || host.endsWith(".local") || /^(192\.168|10\.)\./.test(host);
